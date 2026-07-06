@@ -1,0 +1,32 @@
+package com.appgestionesoldi.data.database
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.appgestionesoldi.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
+
+@Dao
+interface TransactionDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(transactions: List<Transaction>)
+
+    @Query("SELECT * FROM transactions WHERE parsedDate >= :startDate AND parsedDate <= :endDate ORDER BY parsedDate DESC")
+    fun getTransactionsForPeriod(startDate: LocalDate, endDate: LocalDate): Flow<List<Transaction>>
+
+    @Update
+    suspend fun update(transaction: Transaction)
+
+    @Delete
+    suspend fun delete(transaction: Transaction)
+
+    @Query("DELETE FROM transactions")
+    suspend fun deleteAll()
+
+    @Query("SELECT * FROM transactions WHERE parsedDate >= :startDate ORDER BY parsedDate ASC")
+    fun getTransactionsFrom(startDate: LocalDate): Flow<List<Transaction>>
+}

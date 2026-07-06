@@ -124,92 +124,94 @@ fun FinanceApp() {
                 }
             }
         }
-    ) { paddingValues -> // Start of Scaffold's content lambda
-        NavHost(navController = navController, startDestination = "dashboard", modifier = Modifier.padding(paddingValues)) {
-             composable("dashboard") {
-                DashboardScreen(
-                    viewModel = viewModel,
-                    cycle = cycle,
-                    periodOffset = periodOffset,
-                    currentPeriodTransactions = currentPeriodTransactions,
-                    categories = categories
-                )
-            }
-            composable("analisi") {
-                AnalysisScreen(viewModel = viewModel)
-            }
-            composable("spese") {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Schermata Spese (da implementare)")
+    ) { paddingValues ->
+        Box(modifier = Modifier.padding(paddingValues)) {
+            NavHost(navController = navController, startDestination = "dashboard") {
+                 composable("dashboard") {
+                    DashboardScreen(
+                        viewModel = viewModel,
+                        cycle = cycle,
+                        periodOffset = periodOffset,
+                        currentPeriodTransactions = currentPeriodTransactions,
+                        categories = categories
+                    )
                 }
-            }
-        }
-        if (showSettingsDialog) {
-            SettingsDialog(
-                currentCycle = cycle,
-                categories = allCategories,
-                onDismiss = { showSettingsDialog = false },
-                onDeleteAll = {
-                    showDeleteConfirmationDialog = true
-                },
-                onAddCategory = { viewModel.addCategory(it) },
-                onDeleteCategory = { viewModel.deleteCategory(it) },
-                onUpdateCategoryBudget = { category, budget -> viewModel.updateCategoryBudget(category, budget) },
-                onSaveCycle = { newCycle ->
-                    viewModel.updateCycle(newCycle)
-                    showSettingsDialog = false
+                composable("analisi") {
+                    AnalysisScreen(viewModel = viewModel)
                 }
-            )
-        }
-
-        if (showMappingDialog) {
-            val context = LocalContext.current
-            LaunchedEffect(selectedFileUri) {
-                selectedFileUri?.let { uri ->
-                    val extractedHeaders = extractHeaders(context, uri)
-                    if (extractedHeaders.isNotEmpty()) {
-                        csvHeaders = extractedHeaders
+                composable("spese") {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Schermata Spese (da implementare)")
                     }
                 }
             }
-            CsvMappingDialog(
-                headers = csvHeaders,
-                onDismiss = { showMappingDialog = false },
-                onConfirm = { dateCol, amountCol, descCol ->
-                    val coroutineScope = rememberCoroutineScope()
-                    showMappingDialog = false
+            if (showSettingsDialog) {
+                SettingsDialog(
+                    currentCycle = cycle,
+                    categories = allCategories,
+                    onDismiss = { showSettingsDialog = false },
+                    onDeleteAll = {
+                        showDeleteConfirmationDialog = true
+                    },
+                    onAddCategory = { viewModel.addCategory(it) },
+                    onDeleteCategory = { viewModel.deleteCategory(it) },
+                    onUpdateCategoryBudget = { category, budget -> viewModel.updateCategoryBudget(category, budget) },
+                    onSaveCycle = { newCycle ->
+                        viewModel.updateCycle(newCycle)
+                        showSettingsDialog = false
+                    }
+                )
+            }
+
+            if (showMappingDialog) {
+                val context = LocalContext.current
+                val coroutineScope = rememberCoroutineScope()
+                LaunchedEffect(selectedFileUri) {
                     selectedFileUri?.let { uri ->
-                        coroutineScope.launch {
-                            val fileName = getFileName(context, uri)
-                            val isExcel = fileName.endsWith(".xls") || fileName.endsWith(".xlsx")
-                            val newTransactions = if (isExcel) {
-                                parseExcelData(context, uri, dateCol, amountCol, descCol, csvHeaders, allCategories)
-                            } else {
-                                parseCsvData(context, uri, dateCol, amountCol, descCol, allCategories)
-                            }
-                            viewModel.addTransactions(newTransactions)
+                        val extractedHeaders = extractHeaders(context, uri)
+                        if (extractedHeaders.isNotEmpty()) {
+                            csvHeaders = extractedHeaders
                         }
                     }
                 }
-            )
-        }
+                CsvMappingDialog(
+                    headers = csvHeaders,
+                    onDismiss = { showMappingDialog = false },
+                    onConfirm = { dateCol, amountCol, descCol ->
+                        showMappingDialog = false
+                        selectedFileUri?.let { uri ->
+                            coroutineScope.launch {
+                                val fileName = getFileName(context, uri)
+                                val isExcel = fileName.endsWith(".xls") || fileName.endsWith(".xlsx")
+                                val newTransactions = if (isExcel) {
+                                    parseExcelData(context, uri, dateCol, amountCol, descCol, csvHeaders, allCategories)
+                                } else {
+                                    parseCsvData(context, uri, dateCol, amountCol, descCol, allCategories)
+                                }
+                                viewModel.addTransactions(newTransactions)
+                            }
+                        }
+                    }
+                )
+            }
 
-        if (showDeleteConfirmationDialog) {
-            AlertDialog(
-                onDismissRequest = { showDeleteConfirmationDialog = false },
-                title = { Text("Conferma Eliminazione") },
-                text = { Text("Sei sicuro di voler eliminare TUTTE le transazioni? Questa azione è irreversibile.") },
-                confirmButton = {
-                    Button(onClick = {
-                        viewModel.deleteAllTransactions()
-                        showDeleteConfirmationDialog = false
-                        showSettingsDialog = false
-                    }) { Text("Elimina Tutto") }
-                },
-                dismissButton = {
-                    Button(onClick = { showDeleteConfirmationDialog = false }) { Text("Annulla") }
-                }
-            )
+            if (showDeleteConfirmationDialog) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteConfirmationDialog = false },
+                    title = { Text("Conferma Eliminazione") },
+                    text = { Text("Sei sicuro di voler eliminare TUTTE le transazioni? Questa azione è irreversibile.") },
+                    confirmButton = {
+                        Button(onClick = {
+                            viewModel.deleteAllTransactions()
+                            showDeleteConfirmationDialog = false
+                            showSettingsDialog = false
+                        }) { Text("Elimina Tutto") }
+                    },
+                    dismissButton = {
+                        Button(onClick = { showDeleteConfirmationDialog = false }) { Text("Annulla") }
+                    }
+                )
+            }
         }
-    } // End of Scaffold's content lambda
+    }
 }

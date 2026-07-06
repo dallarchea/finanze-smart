@@ -14,6 +14,7 @@ import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.slot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -95,7 +96,9 @@ class FinanceViewModelTest {
         coEvery { transactionDao.insertAll(any()) } just runs
 
         // Action
-        viewModel.addTransactions(transactions)
+        val job = launch {
+            viewModel.addTransactions(transactions)
+        }
 
         // Verification
         coVerify { transactionDao.insertAll(transactions) }
@@ -111,7 +114,9 @@ class FinanceViewModelTest {
         coEvery { transactionDao.update(capture(transactionSlot)) } just runs
 
         // Action
-        viewModel.updateTransactionCategory(transaction, newCategory)
+        val job = launch {
+            viewModel.updateTransactionCategory(transaction, newCategory)
+        }
 
         // Verification
         coVerify { transactionDao.update(updatedTransaction) }
@@ -124,7 +129,9 @@ class FinanceViewModelTest {
         coEvery { transactionDao.delete(any()) } just runs
 
         // Action
-        viewModel.deleteTransaction(transaction)
+        val job = launch {
+            viewModel.deleteTransaction(transaction)
+        }
 
         // Verification
         coVerify { transactionDao.delete(transaction) }
@@ -135,7 +142,9 @@ class FinanceViewModelTest {
         coEvery { transactionDao.deleteAll() } just runs
 
         // Action
-        viewModel.deleteAllTransactions()
+        val job = launch {
+            viewModel.deleteAllTransactions()
+        }
 
         // Verification
         coVerify { transactionDao.deleteAll() }
@@ -148,7 +157,9 @@ class FinanceViewModelTest {
         coEvery { categoryDao.insert(capture(categorySlot)) } just runs
 
         // Action
-        viewModel.addCategory(categoryName)
+        val job = launch {
+            viewModel.addCategory(categoryName)
+        }
 
         // Verification
         coVerify { categoryDao.insert(any()) }
@@ -158,7 +169,9 @@ class FinanceViewModelTest {
     @Test
     fun `addCategory does not insert blank name`() = runTest {
         // Action
-        viewModel.addCategory("   ")
+        val job = launch {
+            viewModel.addCategory("   ")
+        }
 
         // Verification
         coVerify(exactly = 0) { categoryDao.insert(any()) }

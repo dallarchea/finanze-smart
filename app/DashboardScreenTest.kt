@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModel
 import com.appgestionesoldi.data.FinanceCycle
 import com.appgestionesoldi.ui.theme.AppGestioneSoldiTheme
 import io.mockk.mockk
@@ -18,7 +19,7 @@ class DashboardScreenTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    private val mockViewModel: FinanceViewModel = mockk(relaxed = true)
+    private val mockViewModel: FinanceViewModel = mockk(relaxed = true, relaxUnitFun = true)
 
     @Test
     fun dashboardScreen_whenNoTransactions_showsEmptyState() {

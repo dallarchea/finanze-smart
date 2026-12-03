@@ -1,0 +1,114 @@
+package com.appgestionesoldi.data
+
+import android.content.Context
+import android.net.Uri
+import com.appgestionesoldi.Transaction
+import com.appgestionesoldi.data.database.AppDatabase
+import com.appgestionesoldi.data.database.Category
+import com.appgestionesoldi.data.database.CategoryRule
+import com.appgestionesoldi.data.database.SavingsGoal
+import com.appgestionesoldi.ui.theme.ThemeMode
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+
+data class BackupSummary(val transactions: Int, val categories: Int, val goals: Int, val createdAt: String)
+
+/**
+ * Backup completo in un file JSON scelto dall'utente: movimenti, categorie e budget, regole apprese,
+ * obiettivi e impostazioni. Il ripristino sostituisce tutti i dati attuali.
+ */
+object Backup {
+    private const val FORMAT = "finanze-smart-backup"
+    private const val VERSION = 1
+
+    fun suggestedFileName(today: LocalDate = LocalDate.now()) = "finanze-smart-backup-$today.json"
+
+    suspend fun export(context: Context, uri: Uri): BackupSummary = withContext(Dispatchers.IO) {
+        val db = AppDatabase.getDatabase(context)
+        val settings = SettingsRepository(context).settings.first()
+        val transactions = db.transactionDao().getAll()
+        val categories = db.categoryDao().getAllOnce()
+        val goals = db.savingsGoalDao().getAll()
+        val root = JSONObject()
+            .put("format", FORMAT)
+            .put("version", VERSION)
+            .put("createdAt", LocalDate.now().toString())
+            .put("settings", JSONObject().put("salaryDay", settings.salaryDay).put("themeMode", settings.themeMode.name))
+            .put("transactions", JSONArray(transactions.map {
+                JSONObject().put("date", it.date).put("amount", it.amount).put("description", it.description)
+                    .put("category", it.category).put("parsedDate", it.parsedDate?.toString() ?: JSONObject.NULL).put("source", it.source)
+            }))
+            .put("categories", JSONArray(categories.map { JSONObject().put("name", it.name).put("budget", it.budget) }))
+            .put("rules", JSONArray(db.categoryRuleDao().getAll().map { JSONObject().put("merchantKey", it.merchantKey).put("category", it.category) }))
+            .put("goals", JSONArray(goals.map {
+                JSONObject().put("name", it.name).put("type", it.type).put("target", it.target).put("saved", it.saved)
+                    .put("dueDate", it.dueDate?.toString() ?: JSONObject.NULL).put("repeatsYearly", it.repeatsYearly)
+                    .put("createdAt", it.createdAt.toString())
+            }))
+        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString().toByteArray()) }
+            ?: error("Impossibile scrivere il file")
+        BackupSummary(transactions.size, categories.size, goals.size, LocalDate.now().toString())
+    }
+
+    /** Legge e controlla il file senza toccare i dati, per mostrare cosa contiene prima di ripristinare. */
+    suspend fun read(context: Context, uri: Uri): Pair<JSONObject, BackupSummary> = withContext(Dispatchers.IO) {
+        val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+            ?: error("Impossibile leggere il file")
+        val root = runCatching { JSONObject(text) }.getOrNull()
+        require(root != null && root.optString("format") == FORMAT) { "Il file non è un backup di Finanze Smart" }
+        require(root.optInt("version") <= VERSION) { "Backup creato con una versione più recente dell'app" }
+        root to BackupSummary(
+            root.optJSONArray("transactions")?.length() ?: 0,
+            root.optJSONArray("categories")?.length() ?: 0,
+            root.optJSONArray("goals")?.length() ?: 0,
+            root.optString("createdAt"),
+        )
+    }
+
+    /** Sostituisce tutti i dati con quelli del backup. */
+    suspend fun restore(context: Context, root: JSONObject) = withContext(Dispatchers.IO + NonCancellable) {
+        fun JSONObject.optDate(key: String) = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+        fun JSONArray?.objects() = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
+
+        // Prima si legge tutto: se il file è rovinato i dati attuali restano intatti
+        val transactions = root.optJSONArray("transactions").objects().map {
+            Transaction(
+                date = it.getString("date"), amount = it.getDouble("amount"), description = it.getString("description"),
+                category = it.getString("category"), parsedDate = it.optDate("parsedDate"),
+                source = it.optString("source", Transaction.SOURCE_IMPORT)
+            )
+        }
+        val categories = root.optJSONArray("categories").objects().map { Category(name = it.getString("name"), budget = it.optDouble("budget", 0.0)) }
+        val rules = root.optJSONArray("rules").objects().map { CategoryRule(it.getString("merchantKey"), it.getString("category")) }
+        val goals = root.optJSONArray("goals").objects().map {
+            SavingsGoal(
+                name = it.getString("name"), type = it.getString("type"), target = it.getDouble("target"),
+                saved = it.optDouble("saved", 0.0), dueDate = it.optDate("dueDate"),
+                repeatsYearly = it.optBoolean("repeatsYearly"), createdAt = it.optDate("createdAt") ?: LocalDate.now()
+            )
+        }
+
+        // Tutto in una transazione: o il backup entra per intero, o i dati restano com'erano
+        val db = AppDatabase.getDatabase(context)
+        db.withTransaction {
+            val sql = db.openHelper.writableDatabase
+            listOf("transactions", "categories", "category_rules", "savings_goals", "pending_payments").forEach { sql.execSQL("DELETE FROM $it") }
+            db.transactionDao().insertAll(transactions)
+            categories.forEach { db.categoryDao().insert(it) }
+            rules.forEach { db.categoryRuleDao().upsert(it) }
+            goals.forEach { db.savingsGoalDao().insert(it) }
+        }
+
+        root.optJSONObject("settings")?.let { s ->
+            val repo = SettingsRepository(context)
+            if (s.has("salaryDay")) repo.setSalaryDay(s.getInt("salaryDay"))
+            runCatching { ThemeMode.valueOf(s.getString("themeMode")) }.getOrNull()?.let { repo.setThemeMode(it) }
+        }
+    }
+}

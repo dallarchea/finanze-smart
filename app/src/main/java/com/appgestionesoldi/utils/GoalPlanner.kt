@@ -64,7 +64,7 @@ object GoalPlanner {
             GoalStatus.OVERDUE -> "Scaduto da ${-daysLeft!!} giorni: mancano ancora ${euro(remaining)}"
             GoalStatus.DUE_SOON -> "Scade tra $daysLeft giorni: mancano ${euro(remaining)}"
             GoalStatus.BEHIND -> "In ritardo: metti da parte ${euro(quota ?: remaining)} al mese per recuperare"
-            GoalStatus.ON_TRACK -> "In linea: ${euro(quota ?: 0.0)} al mese per $monthsLeft ${if (monthsLeft == 1) "mese" else "mesi"}"
+            GoalStatus.ON_TRACK -> "In linea · mancano ${euro(remaining)} in $monthsLeft ${if (monthsLeft == 1) "mese" else "mesi"}"
         }
         return GoalPlan(goal, remaining, progress, monthsLeft, daysLeft, quota, status, message)
     }

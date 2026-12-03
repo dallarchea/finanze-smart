@@ -305,14 +305,14 @@ object FinancialAnalysis {
             .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
 
     /** Chiave per raggruppare lo stesso esercente; senza descrizione utile si raggruppa per categoria. */
-    private fun groupKey(t: Transaction) = prettyName(t.description).ifBlank { "#" + t.category }
+    internal fun groupKey(t: Transaction) = prettyName(t.description).ifBlank { "#" + t.category }
 
     /** Nome di una singola spesa, es. "Casa del 1 dic" se la descrizione è solo un codice. */
     private fun readableName(t: Transaction): String =
         prettyName(t.description).ifBlank { "${t.category} del ${t.parsedDate?.format(dayMonth) ?: ""}".trim() }
 
     /** Nome di un gruppo di movimenti, es. "Bonifici senza descrizione (Casa)". */
-    private fun displayName(list: List<Transaction>): String {
+    internal fun displayName(list: List<Transaction>): String {
         val pretty = list.map { prettyName(it.description) }.filter { it.isNotBlank() }
         if (pretty.isEmpty()) return "Bonifici senza descrizione (${list.first().category})"
         return pretty.groupingBy { it }.eachCount().maxBy { it.value }.key

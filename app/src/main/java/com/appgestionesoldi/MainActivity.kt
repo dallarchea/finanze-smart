@@ -295,6 +295,8 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                         onUpdateCategoryBudget = viewModel::updateCategoryBudget,
                         budgetSuggestions = budgetSuggestions,
                         onApplyBudgets = viewModel::applyBudgets,
+                        onExport = viewModel::exportBackup,
+                        onRestoreBackup = viewModel::restoreBackup,
                     )
                 }
             }

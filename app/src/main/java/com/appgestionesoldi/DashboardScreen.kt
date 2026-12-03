@@ -83,6 +83,7 @@ fun DashboardScreen(
     var openCategory by remember { mutableStateOf<String?>(null) }
     val pending by viewModel.pendingPayments.collectAsState(initial = emptyList())
     val settings by viewModel.settings.collectAsState()
+    val upcoming by viewModel.upcoming.collectAsState(initial = null)
     val detectionEnabled = rememberPaymentDetectionEnabled()
     val openDetectionSettings = rememberOpenPaymentDetectionSettings()
 
@@ -129,6 +130,11 @@ fun DashboardScreen(
                 StatTile("Entrate", income, Icons.Default.ArrowDownward, AppTheme.finance.income, Modifier.weight(1f))
                 StatTile("Uscite", expenses, Icons.Default.ArrowUpward, AppTheme.finance.expense, Modifier.weight(1f))
             }
+        }
+
+        // Solo sul ciclo in corso: per i cicli passati non c'è niente da prevedere
+        upcoming?.takeIf { periodOffset == 0 && currentPeriodTransactions.isNotEmpty() }?.let { f ->
+            item { UpcomingCard(f) }
         }
 
         if (currentPeriodTransactions.isEmpty()) {
@@ -369,11 +375,9 @@ private fun buildInsights(
     val list = mutableListOf<String>()
     val remaining = income - expenses
 
+    // la spesa giornaliera la calcola la card "Fino allo stipendio", tenendo conto delle uscite attese
     if (periodOffset == 0 && income > 0) {
-        val daysLeft = ChronoUnit.DAYS.between(LocalDate.now(), cycle.getPeriodEnd(0)) + 1
-        if (daysLeft > 0 && remaining > 0) {
-            list += "Puoi spendere circa ${formatEuro(remaining / daysLeft)} al giorno per i prossimi $daysLeft giorni."
-        } else if (remaining <= 0) {
+        if (remaining <= 0) {
             list += "Hai già speso più di quanto è entrato in questo ciclo."
         }
     }

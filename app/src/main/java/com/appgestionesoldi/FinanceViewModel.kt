@@ -54,6 +54,10 @@ class FinanceViewModel(
     private val appContext: android.content.Context,
 ) : ViewModel() {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _undo = MutableSharedFlow<UndoEvent>(extraBufferCapacity = 2)
+    /** Azioni annullabili: lo snackbar mostra "Annulla". */
+    val undoEvents: SharedFlow<UndoEvent> = _undo
+
     /** Messaggi brevi da mostrare in uno snackbar. */
     val messages: SharedFlow<String> = _messages
 
@@ -89,6 +93,12 @@ class FinanceViewModel(
         }
     }.flowOn(Dispatchers.Default)
 
+    /** Pagamenti ricorrenti aumentati di recente. */
+    val priceChanges: Flow<List<com.appgestionesoldi.utils.PriceChange>> = db.transactionDao()
+        .getTransactionsFrom(LocalDate.now().minusMonths(13))
+        .map { com.appgestionesoldi.utils.PriceChanges.detect(it) }
+        .flowOn(Dispatchers.Default)
+
     /** Pagamenti rilevati dalle notifiche in attesa di conferma. */
     val pendingPayments: Flow<List<PendingPayment>> = db.pendingPaymentDao().observeAll()
 
@@ -119,7 +129,10 @@ class FinanceViewModel(
         viewModelScope.launch {
             combine(db.transactionDao().observeAll(), db.categoryDao().getAllCategories(), settings) { _, _, _ -> }
                 .debounce(1500)
-                .collect { PlannerAlerts.checkBudgets(appContext) }
+                .collect {
+                    PlannerAlerts.checkBudgets(appContext)
+                    PlannerAlerts.checkPriceChanges(appContext)
+                }
         }
         PlannerAlerts.schedule(appContext)
     }
@@ -345,6 +358,22 @@ class FinanceViewModel(
     fun deleteTransaction(transaction: Transaction) {
         viewModelScope.launch {
             db.transactionDao().delete(transaction)
+            _undo.emit(UndoEvent("Movimento eliminato") { viewModelScope.launch { db.transactionDao().insert(transaction) } })
+        }
+    }
+
+    /** Salva le modifiche; se cambia la categoria la ricorda per i movimenti simili, come dal menu. */
+    fun updateTransaction(original: Transaction, description: String, amount: Double, category: String, date: LocalDate) {
+        viewModelScope.launch {
+            val updated = original.copy(
+                description = description.trim().ifBlank { original.description },
+                amount = amount,
+                parsedDate = date,
+                date = if (date == original.parsedDate) original.date else date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
+            )
+            db.transactionDao().update(updated)
+            if (category != original.category) updateTransactionCategory(updated, category)
+            else _messages.emit("Movimento aggiornato")
         }
     }
 
@@ -372,3 +401,6 @@ class FinanceViewModel(
         }
     }
 }
+
+/** Un'azione appena fatta che si può annullare dallo snackbar. */
+class UndoEvent(val message: String, val undo: () -> Unit)

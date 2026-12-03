@@ -222,6 +222,12 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbar.showSnackbar(it) }
     }
+    LaunchedEffect(Unit) {
+        viewModel.undoEvents.collect { e ->
+            val result = snackbar.showSnackbar(e.message, actionLabel = "Annulla", duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) e.undo()
+        }
+    }
 
     val categories = remember(currentPeriodTransactions) {
         currentPeriodTransactions.groupBy { it.category }

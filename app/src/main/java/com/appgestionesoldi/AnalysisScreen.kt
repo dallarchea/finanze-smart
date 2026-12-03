@@ -73,6 +73,7 @@ private val Ink = Color(0xFF0A0A0A)
 @Composable
 fun AnalysisScreen(viewModel: FinanceViewModel) {
     val report by viewModel.financialReport.collectAsState(initial = null)
+    val priceChanges by viewModel.priceChanges.collectAsState(initial = emptyList())
     var months by remember { mutableStateOf(6) }
     var showAllTips by remember { mutableStateOf(false) }
 
@@ -119,6 +120,11 @@ fun AnalysisScreen(viewModel: FinanceViewModel) {
                     Text(if (showAllTips) "Mostra meno" else "Mostra tutti i ${r.tips.size} consigli")
                 }
             }
+        }
+
+        if (priceChanges.isNotEmpty()) {
+            item { SectionHeader("Aumenti di prezzo") }
+            item { PriceChangesCard(priceChanges) }
         }
 
         item { SectionHeader("Indici di bilancio") }
@@ -531,6 +537,41 @@ private fun RecurringCard(r: FinancialReport) {
                 "Totale: ${euro(total)} al mese, ${euro(total * 12)} l'anno",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+/** Pagamenti ricorrenti aumentati di recente: quanto costano in più in un anno. */
+@Composable
+private fun PriceChangesCard(changes: List<com.appgestionesoldi.utils.PriceChange>) {
+    val finance = AppTheme.finance
+    val dayMonth = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ITALIAN)
+    FlatCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            changes.forEach { c ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CategoryAvatar(c.category, size = 36.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${formatEuro(c.oldAmount)} → ${formatEuro(c.newAmount)} dal ${c.since.format(dayMonth)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("+${pct(c.percent)}", style = MaterialTheme.typography.titleSmall, color = finance.expense)
+                        Text("+${euro(c.yearlyImpact)}/anno", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Text(
+                "Controlla se puoi passare a un piano più economico o disdire quello che usi poco.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
         }

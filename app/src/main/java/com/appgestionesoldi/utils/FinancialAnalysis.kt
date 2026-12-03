@@ -288,7 +288,7 @@ object FinancialAnalysis {
     private val serviceWords = setOf(
         "effettuato", "il", "alle", "ore", "mediante", "la", "carta", "presso", "xxxx", "cod", "disp", "nome",
         "notprovided", "n", "abi", "pagamento", "pos", "addebito", "sdd", "a", "favore", "di", "del", "per", "da", "in",
-        "su", "con", "e", "voi", "disposto", "srl", "spa", "s", "p", "it", "ref", "rif", "id", "num", "tramite", "op", "operazione", "cardless",
+        "su", "con", "e", "voi", "disposto", "srl", "spa", "s", "p", "it", "ref", "rif", "id", "num", "tramite", "op", "operazione", "cardless", "com", "www", "net", "org",
     )
 
     /**

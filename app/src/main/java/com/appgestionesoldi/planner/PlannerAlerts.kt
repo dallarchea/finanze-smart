@@ -41,6 +41,8 @@ object PlannerAlerts {
     private const val DUE_CHANNEL = "spese_previste"
     private const val WEEKLY_CHANNEL = "riepilogo_settimanale"
     private const val WEEKLY_NOTIFICATION_ID = 7002
+    private const val PRICE_CHANNEL = "aumenti_prezzo"
+    private const val PRICE_NOTIFICATION_ID = 7003
     private const val PREFS = "planner_alerts"
     private const val BUDGET_NOTIFICATION_ID = 7001
     private val mutex = Mutex()
@@ -54,6 +56,22 @@ object PlannerAlerts {
         checkBudgets(context)
         checkDueDates(context)
         checkWeekly(context)
+        checkPriceChanges(context)
+    }
+
+    /** Avvisa degli aumenti di prezzo dei pagamenti ricorrenti, una volta per ciascun nuovo prezzo. */
+    suspend fun checkPriceChanges(context: Context, today: LocalDate = LocalDate.now()) = mutex.withLock {
+        val app = context.applicationContext
+        val transactions = AppDatabase.getDatabase(app).transactionDao().getAll()
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val known = prefs.getStringSet("prices", emptySet())!!
+        val fresh = com.appgestionesoldi.utils.PriceChanges.detect(transactions, today).filter { it.key !in known }
+        if (fresh.isEmpty()) return@withLock
+        prefs.edit().putStringSet("prices", known + fresh.map { it.key }).apply()
+        val title = if (fresh.size == 1) "${fresh[0].name} è aumentato" else "${fresh.size} pagamenti sono aumentati"
+        val lines = fresh.map { "${it.name}: ${com.appgestionesoldi.ui.formatEuro(it.oldAmount)} → ${com.appgestionesoldi.ui.formatEuro(it.newAmount)} (+${euro(it.yearlyImpact)} l'anno)" }
+        notify(app, PRICE_CHANNEL, "Aumenti di prezzo", "Quando un abbonamento o un pagamento ricorrente costa di più",
+            PRICE_NOTIFICATION_ID, title, lines)
     }
 
     /** Riepilogo della settimana: al primo controllo dopo le 9 di lunedì, una volta per settimana. */

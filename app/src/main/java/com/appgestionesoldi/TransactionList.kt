@@ -29,33 +29,23 @@ import com.appgestionesoldi.FinanceViewModel
 import com.appgestionesoldi.Transaction
 import com.appgestionesoldi.data.database.Category
 
-/** Riga transazione con menu: cambia categoria o elimina. */
+/** Riga transazione: toccandola si apre la scheda per modificarla o eliminarla. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun EditableTransactionRow(transaction: Transaction, viewModel: FinanceViewModel, allCategories: List<Category>) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        TransactionRow(transaction = transaction, onClick = { expanded = true })
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            Text(
-                "Sposta in categoria",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            )
-            allCategories.forEach { cat ->
-                DropdownMenuItem(
-                    text = { Text(cat.name) },
-                    trailingIcon = {
-                        if (cat.name == transaction.category) Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    },
-                    onClick = { viewModel.updateTransactionCategory(transaction, cat.name); expanded = false }
-                )
-            }
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text("Elimina", color = MaterialTheme.colorScheme.error) },
-                onClick = { viewModel.deleteTransaction(transaction); expanded = false },
-                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+    var editing by remember { mutableStateOf(false) }
+    TransactionRow(transaction = transaction, onClick = { editing = true })
+    if (editing) {
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { editing = false },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            com.appgestionesoldi.ui.dialogs.AddTransactionForm(
+                categories = allCategories,
+                initial = transaction,
+                onSave = { desc, amount, cat, date -> viewModel.updateTransaction(transaction, desc, amount, cat, date); editing = false },
+                onCancel = { editing = false },
+                onDelete = { viewModel.deleteTransaction(transaction); editing = false },
             )
         }
     }

@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.appgestionesoldi.Transaction
 import com.appgestionesoldi.data.database.Category
 import com.appgestionesoldi.payments.PaymentDetectionSettings
 import com.appgestionesoldi.widget.HomeWidgetsSettings
@@ -356,24 +357,47 @@ fun AddTransactionForm(
     categories: List<Category>,
     onSave: (description: String, amount: Double, category: String, date: LocalDate) -> Unit,
     onCancel: () -> Unit,
+    /** Movimento da modificare; null per uno nuovo. */
+    initial: Transaction? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
-    var isExpense by remember { mutableStateOf(true) }
-    var amountText by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(LocalDate.now()) }
+    // I movimenti dell'estratto conto si riconoscono da data, importo e descrizione quando reimporti il file:
+    // si cambia solo la categoria, altrimenti tornerebbero doppi
+    val fromBank = initial?.source == Transaction.SOURCE_IMPORT
+    var isExpense by remember { mutableStateOf(initial?.let { it.amount < 0 } ?: true) }
+    var amountText by remember {
+        mutableStateOf(initial?.let { kotlin.math.abs(it.amount).toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',') } ?: "")
+    }
+    var description by remember { mutableStateOf(initial?.description ?: "") }
+    var date by remember { mutableStateOf(initial?.parsedDate ?: LocalDate.now()) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val categoryOptions = categories.map { it.name }.filter { if (isExpense) it != "Entrate" else true }
-    var category by remember(isExpense) { mutableStateOf(if (isExpense) categoryOptions.firstOrNull() ?: "Altre Uscite" else "Entrate") }
+    var category by remember(isExpense) {
+        mutableStateOf(
+            when {
+                initial != null && (initial.amount < 0) == isExpense -> initial.category
+                isExpense -> categoryOptions.firstOrNull() ?: "Altre Uscite"
+                else -> "Entrate"
+            }
+        )
+    }
     val amount = amountText.replace(',', '.').toDoubleOrNull()
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Nuovo movimento", style = MaterialTheme.typography.headlineSmall)
+        Text(if (initial == null) "Nuovo movimento" else "Movimento", style = MaterialTheme.typography.headlineSmall)
+        if (fromBank) {
+            Text(
+                "Dall'estratto conto: puoi cambiare la categoria o eliminarlo. Importo, data e descrizione restano quelli della banca.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        if (!fromBank) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf(true to "Uscita", false to "Entrata").forEachIndexed { i, (expense, label) ->
                 SegmentedButton(
                     selected = isExpense == expense,
@@ -393,6 +417,7 @@ fun AddTransactionForm(
             label = { Text("Importo") },
             suffix = { Text("€") },
             singleLine = true,
+            readOnly = fromBank,
             textStyle = MaterialTheme.typography.headlineSmall,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth()
@@ -402,12 +427,17 @@ fun AddTransactionForm(
             value = description,
             onValueChange = { description = it },
             label = { Text("Descrizione") },
-            singleLine = true,
+            singleLine = !fromBank,
+            maxLines = 3,
+            readOnly = fromBank,
             modifier = Modifier.fillMaxWidth()
         )
 
-        if (isExpense) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // per un'entrata nuova la categoria è "Entrate"; modificando si può scegliere (rimborsi, giroconti…)
+        if (isExpense || initial != null) {
+            // parte dalla categoria scelta, così si vede subito qual è
+            val chips = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = categoryOptions.indexOf(category).coerceAtLeast(0))
+            LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(categoryOptions) { c ->
                     FilterChip(
                         selected = category == c,
@@ -423,7 +453,7 @@ fun AddTransactionForm(
             }
         }
 
-        FlatCard(Modifier.fillMaxWidth(), onClick = { showDatePicker = true }) {
+        FlatCard(Modifier.fillMaxWidth(), onClick = if (fromBank) null else ({ showDatePicker = true })) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
@@ -441,6 +471,13 @@ fun AddTransactionForm(
                 enabled = amount != null && amount > 0,
                 modifier = Modifier.weight(1f).height(52.dp)
             ) { Text("Salva") }
+        }
+        if (onDelete != null) {
+            TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.width(8.dp))
+                Text("Elimina movimento", color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 

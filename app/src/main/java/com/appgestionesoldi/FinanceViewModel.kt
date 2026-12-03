@@ -2,26 +2,77 @@ package com.appgestionesoldi
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.appgestionesoldi.data.AppSettings
 import com.appgestionesoldi.data.FinanceCycle
+import com.appgestionesoldi.data.SettingsStore
 import com.appgestionesoldi.data.database.AppDatabase
 import com.appgestionesoldi.data.database.Category
+import com.appgestionesoldi.data.database.CategoryRule
+import com.appgestionesoldi.data.database.PendingPayment
+import com.appgestionesoldi.payments.PaymentInbox
+import com.appgestionesoldi.utils.Categories
+import com.appgestionesoldi.utils.Categorizer
+import com.appgestionesoldi.utils.ImportedRow
+import com.appgestionesoldi.utils.parseDate
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import com.appgestionesoldi.ui.theme.ThemeMode
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import com.appgestionesoldi.utils.FinancialAnalysis
+import com.appgestionesoldi.utils.FinancialReport
+import kotlinx.coroutines.flow.debounce
+import com.appgestionesoldi.widget.FinanceWidgets
+import com.appgestionesoldi.data.database.SavingsGoal
+import com.appgestionesoldi.planner.PlannerAlerts
+import com.appgestionesoldi.utils.BudgetSuggestion
+import com.appgestionesoldi.utils.GoalPlan
+import com.appgestionesoldi.utils.GoalPlanner
+import com.appgestionesoldi.utils.PlanSummary
+import com.appgestionesoldi.utils.UpcomingForecast
+import com.appgestionesoldi.utils.UpcomingPlanner
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-class FinanceViewModel(private val db: AppDatabase) : ViewModel() {
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+class FinanceViewModel(
+    private val db: AppDatabase,
+    private val settingsStore: SettingsStore,
+    private val appContext: android.content.Context,
+) : ViewModel() {
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _undo = MutableSharedFlow<UndoEvent>(extraBufferCapacity = 2)
+    /** Azioni annullabili: lo snackbar mostra "Annulla". */
+    val undoEvents: SharedFlow<UndoEvent> = _undo
+
+    /** Messaggi brevi da mostrare in uno snackbar. */
+    val messages: SharedFlow<String> = _messages
+
     private val _periodOffset = MutableStateFlow(0)
     val periodOffset: StateFlow<Int> = _periodOffset
 
-    private val _cycle = MutableStateFlow(FinanceCycle(salaryDay = 27, monthlyBudget = 2500.0))
-    val cycle: StateFlow<FinanceCycle> = _cycle
+    val settings: StateFlow<AppSettings> = settingsStore.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
-    val currentPeriodTransactions: Flow<List<Transaction>> = combine(_periodOffset, _cycle) { offset, cycle ->
+    val cycle: StateFlow<FinanceCycle> = settings
+        .map { FinanceCycle(salaryDay = it.salaryDay) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, FinanceCycle(salaryDay = 27))
+
+    val currentPeriodTransactions: Flow<List<Transaction>> = combine(_periodOffset, cycle) { offset, cycle ->
         Pair(cycle.getPeriodStart(offset), cycle.getPeriodEnd(offset))
     }.flatMapLatest { (start, end) ->
         db.transactionDao().getTransactionsForPeriod(start, end)
@@ -29,44 +80,300 @@ class FinanceViewModel(private val db: AppDatabase) : ViewModel() {
 
     val allCategories: Flow<List<Category>> = db.categoryDao().getAllCategories()
 
-    val historicalExpenses: Flow<Map<String, Double>> = cycle.flatMapLatest { currentCycle ->
-        val sixMonthsAgo = currentCycle.getPeriodStart(-5)
-        db.transactionDao().getTransactionsFrom(sixMonthsAgo).map { transactions ->
-            (-5..0).associate { offset ->
-                val start = currentCycle.getPeriodStart(offset)
-                val end = currentCycle.getPeriodEnd(offset)
-                val total = transactions
-                    .filter { it.parsedDate != null && !it.parsedDate.isBefore(start) && !it.parsedDate.isAfter(end) && it.amount < 0 }
-                    .sumOf { kotlin.math.abs(it.amount) }
-                val label = start.format(DateTimeFormatter.ofPattern("MMM"))
-                Pair(label, total)
+    /** Analisi di bilancio sugli ultimi 12 cicli: statistiche, indici, consigli. */
+    val financialReport: Flow<FinancialReport> = cycle.flatMapLatest { currentCycle ->
+        db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-11))
+            .map { FinancialAnalysis.analyze(it, currentCycle) }
+    }.flowOn(Dispatchers.Default)
+
+    /** Uscite attese fino al prossimo stipendio e quanto resta da spendere. */
+    val upcoming: Flow<UpcomingForecast> = cycle.flatMapLatest { c ->
+        combine(db.transactionDao().getTransactionsFrom(c.getPeriodStart(-6)), db.savingsGoalDao().observeAll()) { t, g ->
+            UpcomingPlanner.forecast(t, c, g)
+        }
+    }.flowOn(Dispatchers.Default)
+
+    /** Pagamenti ricorrenti aumentati di recente. */
+    val priceChanges: Flow<List<com.appgestionesoldi.utils.PriceChange>> = db.transactionDao()
+        .getTransactionsFrom(LocalDate.now().minusMonths(13))
+        .map { com.appgestionesoldi.utils.PriceChanges.detect(it) }
+        .flowOn(Dispatchers.Default)
+
+    /** Pagamenti rilevati dalle notifiche in attesa di conferma. */
+    val pendingPayments: Flow<List<PendingPayment>> = db.pendingPaymentDao().observeAll()
+
+    /** Obiettivi di risparmio e spese previste, con quota mensile e stato. */
+    val goalPlans: Flow<List<GoalPlan>> = db.savingsGoalDao().observeAll()
+        .map { goals -> val today = LocalDate.now(); goals.map { GoalPlanner.plan(it, today) } }
+
+    /** Totale delle quote mensili confrontato con il margine medio degli ultimi cicli. */
+    val planSummary: Flow<PlanSummary> = combine(goalPlans, financialReport) { plans, report ->
+        GoalPlanner.summary(plans, if (report.monthsAnalyzed > 0) report.avgIncome - report.avgExpenses else null)
+    }
+
+    val budgetSuggestions: Flow<List<BudgetSuggestion>> = financialReport.map { GoalPlanner.suggestBudgets(it) }
+
+    /** Spesa media mensile per le necessità: base per il fondo emergenza (3 mesi). */
+    val essentialMonthly: Flow<Double> = financialReport.map { r ->
+        r.categories.filter { it.name in FinancialAnalysis.NEEDS_CATEGORIES }.sumOf { it.average }
+    }
+
+    init {
+        // Tiene allineati i widget della Home con quello che succede nell'app
+        viewModelScope.launch {
+            combine(db.transactionDao().observeAll(), db.pendingPaymentDao().observeAll(), settings) { _, _, _ -> }
+                .debounce(800)
+                .collect { FinanceWidgets.refresh(appContext) }
+        }
+        // Avvisi sui budget quando cambiano movimenti o budget
+        viewModelScope.launch {
+            combine(db.transactionDao().observeAll(), db.categoryDao().getAllCategories(), settings) { _, _, _ -> }
+                .debounce(1500)
+                .collect {
+                    PlannerAlerts.checkBudgets(appContext)
+                    PlannerAlerts.checkPriceChanges(appContext)
+                }
+        }
+        PlannerAlerts.schedule(appContext)
+    }
+
+    fun saveGoal(goal: SavingsGoal) {
+        viewModelScope.launch {
+            if (goal.id == 0) db.savingsGoalDao().insert(goal) else db.savingsGoalDao().update(goal)
+            PlannerAlerts.checkDueDates(appContext)
+        }
+    }
+
+    fun deleteGoal(goal: SavingsGoal) {
+        viewModelScope.launch { db.savingsGoalDao().delete(goal) }
+    }
+
+    /** Aggiunge (o toglie, con importo negativo) soldi accantonati. */
+    fun addToGoal(goal: SavingsGoal, amount: Double) {
+        viewModelScope.launch {
+            val updated = goal.copy(saved = (goal.saved + amount).coerceAtLeast(0.0))
+            db.savingsGoalDao().update(updated)
+            if (updated.saved >= updated.target && goal.saved < goal.target) {
+                _messages.emit(if (goal.isPlannedExpense) "${goal.name}: accantonato tutto" else "Obiettivo ${goal.name} raggiunto!")
             }
         }
+    }
+
+    /** Spesa prevista pagata: le annuali ripartono per l'anno dopo, le altre si chiudono. */
+    fun markPlannedPaid(goal: SavingsGoal) {
+        viewModelScope.launch {
+            val next = GoalPlanner.afterPayment(goal)
+            if (next != null) {
+                db.savingsGoalDao().update(next)
+                _messages.emit("${goal.name} pagata · prossima scadenza ${next.dueDate!!.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ITALIAN))}")
+            } else {
+                db.savingsGoalDao().delete(goal)
+                _messages.emit("${goal.name} pagata")
+            }
+        }
+    }
+
+    fun exportBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            _messages.emit(
+                runCatching { com.appgestionesoldi.data.Backup.export(appContext, uri) }.fold(
+                    { "Backup salvato: ${it.transactions} movimenti, ${it.categories} categorie, ${it.goals} obiettivi" },
+                    { "Backup non riuscito: ${it.message}" }
+                )
+            )
+        }
+    }
+
+    fun restoreBackup(root: org.json.JSONObject, summary: com.appgestionesoldi.data.BackupSummary) {
+        viewModelScope.launch {
+            _messages.emit(
+                runCatching { com.appgestionesoldi.data.Backup.restore(appContext, root) }.fold(
+                    { "Ripristinati ${summary.transactions} movimenti e ${summary.goals} obiettivi" },
+                    { "Ripristino non riuscito: ${it.message}" }
+                )
+            )
+        }
+    }
+
+    fun applyBudgets(suggestions: List<BudgetSuggestion>) {
+        viewModelScope.launch {
+            val byName = db.categoryDao().getAllOnce().associateBy { it.name }
+            suggestions.forEach { s ->
+                val existing = byName[s.category]
+                if (existing != null) db.categoryDao().update(existing.copy(budget = s.suggested))
+                else db.categoryDao().insert(Category(name = s.category, budget = s.suggested))
+            }
+            _messages.emit("Budget impostati su ${suggestions.size} categorie")
+        }
+    }
+
+    fun confirmPending(payment: PendingPayment, category: String) {
+        viewModelScope.launch {
+            PaymentInbox.confirm(appContext, payment.id, category)
+            _messages.emit("Registrato: ${payment.merchant}")
+        }
+    }
+
+    fun dismissPending(payment: PendingPayment) {
+        viewModelScope.launch { PaymentInbox.dismiss(appContext, payment.id) }
+    }
+
+    fun dismissPaymentTip() {
+        viewModelScope.launch { settingsStore.dismissPaymentTip() }
     }
 
     fun changePeriod(delta: Int) {
         _periodOffset.value += delta
     }
 
-    fun updateCycle(newCycle: FinanceCycle) {
-        _cycle.value = newCycle
+    fun resetPeriod() {
+        _periodOffset.value = 0
     }
 
-    fun addTransactions(transactions: List<Transaction>) {
+    fun setSalaryDay(day: Int) {
+        viewModelScope.launch { settingsStore.setSalaryDay(day) }
+    }
+
+    fun setAppLock(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setAppLock(enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settingsStore.setThemeMode(mode) }
+    }
+
+    /**
+     * Importa i movimenti letti da un file: assegna la categoria (regole apprese,
+     * categoria della banca, parole chiave) e salta quelli già presenti.
+     */
+    fun importRows(rows: List<ImportedRow>) {
         viewModelScope.launch {
-            db.transactionDao().insertAll(transactions)
+            if (rows.isEmpty()) {
+                _messages.emit("Nessun movimento trovato nel file")
+                return@launch
+            }
+            val rules = db.categoryRuleDao().getAll()
+            val categoryNames = db.categoryDao().getAllOnce().map { it.name }
+            // Conteggio per chiave: due movimenti identici nello stesso file sono legittimi,
+            // ma reimportando lo stesso file non vanno duplicati.
+            val all = db.transactionDao().getAll()
+            // Movimenti già registrati da una notifica (wallet o banca): la riga dell'estratto conto li conferma, non li duplica
+            val walletUnmatched = all.filter { it.source == Transaction.SOURCE_WALLET && it.parsedDate != null }.toMutableList()
+            val confirmedByBank = mutableListOf<Transaction>()
+            val existing = all
+                .groupingBy { dedupKey(it.parsedDate, it.amount, it.description) }
+                .eachCount().toMutableMap()
+
+            val fresh = rows.mapNotNull { r ->
+                val parsed = parseDate(r.date)
+                val key = dedupKey(parsed, r.amount, r.description)
+                val already = existing[key] ?: 0
+                if (already > 0) {
+                    existing[key] = already - 1
+                    return@mapNotNull null
+                }
+                if (parsed != null) {
+                    // la banca contabilizza il movimento fino a qualche giorno dopo la notifica
+                    val match = walletUnmatched.firstOrNull {
+                        kotlin.math.abs(it.amount - r.amount) < 0.005 &&
+                            !parsed.isBefore(it.parsedDate) && !parsed.isAfter(it.parsedDate!!.plusDays(4))
+                    }
+                    if (match != null) {
+                        walletUnmatched.remove(match)
+                        confirmedByBank += match.copy(source = Transaction.SOURCE_IMPORT)
+                        return@mapNotNull null
+                    }
+                }
+                Transaction(
+                    date = r.date,
+                    amount = r.amount,
+                    description = r.description,
+                    category = Categorizer.categorize(r.description, r.amount, r.bankCategory, rules, categoryNames),
+                    parsedDate = parsed
+                )
+            }
+            ensureCategories(fresh.map { it.category }.toSet() - categoryNames.toSet())
+            db.transactionDao().insertAll(fresh)
+            db.transactionDao().updateAll(confirmedByBank)
+
+            val skipped = rows.size - fresh.size
+            _messages.emit(
+                when {
+                    fresh.isEmpty() && confirmedByBank.isEmpty() -> "Tutti i movimenti erano già stati importati"
+                    confirmedByBank.isNotEmpty() -> "Importati ${fresh.size} movimenti · ${confirmedByBank.size} già registrati dalle notifiche"
+                    skipped > 0 -> "Importati ${fresh.size} movimenti · $skipped già presenti"
+                    else -> "Importati ${fresh.size} movimenti"
+                }
+            )
         }
     }
 
+    private fun dedupKey(date: LocalDate?, amount: Double, description: String) =
+        "$date|${"%.2f".format(Locale.ROOT, amount)}|${description.trim().lowercase()}"
+
+    private suspend fun ensureCategories(names: Set<String>) {
+        names.filter { it.isNotBlank() }.forEach { db.categoryDao().insert(Category(name = it)) }
+    }
+
+    fun addManualTransaction(description: String, amount: Double, category: String, date: LocalDate) {
+        viewModelScope.launch {
+            db.transactionDao().insertAll(
+                listOf(
+                    Transaction(
+                        date = date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
+                        amount = amount,
+                        description = description.trim(),
+                        category = category,
+                        parsedDate = date,
+                        source = Transaction.SOURCE_MANUAL
+                    )
+                )
+            )
+        }
+    }
+
+    /**
+     * Cambia categoria e la ricorda: i movimenti dello stesso esercente (già presenti
+     * e importati in futuro) finiscono nella stessa categoria.
+     */
     fun updateTransactionCategory(transaction: Transaction, newCategory: String) {
         viewModelScope.launch {
-            db.transactionDao().update(transaction.copy(category = newCategory))
+            val key = Categorizer.merchantKey(transaction.description)
+            if (key.isBlank()) {
+                db.transactionDao().update(transaction.copy(category = newCategory))
+                return@launch
+            }
+            db.categoryRuleDao().upsert(CategoryRule(merchantKey = key, category = newCategory))
+            val similar = db.transactionDao().getAll().filter {
+                Categorizer.merchantKey(it.description) == key && it.category != newCategory &&
+                    // un rimborso non diventa una spesa e viceversa
+                    (it.amount > 0) == (transaction.amount > 0)
+            }
+            db.transactionDao().updateAll(similar.map { it.copy(category = newCategory) })
+            val others = similar.count { it.id != transaction.id }
+            if (others > 0) _messages.emit("Spostati in $newCategory anche $others movimenti simili")
         }
     }
 
     fun deleteTransaction(transaction: Transaction) {
         viewModelScope.launch {
             db.transactionDao().delete(transaction)
+            _undo.emit(UndoEvent("Movimento eliminato") { viewModelScope.launch { db.transactionDao().insert(transaction) } })
+        }
+    }
+
+    /** Salva le modifiche; se cambia la categoria la ricorda per i movimenti simili, come dal menu. */
+    fun updateTransaction(original: Transaction, description: String, amount: Double, category: String, date: LocalDate) {
+        viewModelScope.launch {
+            val updated = original.copy(
+                description = description.trim().ifBlank { original.description },
+                amount = amount,
+                parsedDate = date,
+                date = if (date == original.parsedDate) original.date else date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
+            )
+            db.transactionDao().update(updated)
+            if (category != original.category) updateTransactionCategory(updated, category)
+            else _messages.emit("Movimento aggiornato")
         }
     }
 
@@ -94,3 +401,6 @@ class FinanceViewModel(private val db: AppDatabase) : ViewModel() {
         }
     }
 }
+
+/** Un'azione appena fatta che si può annullare dallo snackbar. */
+class UndoEvent(val message: String, val undo: () -> Unit)

@@ -1,19 +1,123 @@
-# Finanze Smart
+<p align="center">
+  <img src="docs/banner.svg" alt="Finanze Smart — i tuoi soldi, fino al prossimo stipendio" width="100%">
+</p>
 
-Applicazione Android nativa in Kotlin + Jetpack Compose per la gestione delle finanze personali, con dashboard Material 3, ciclo di stipendio configurabile e logica IA/automazione già strutturata.
+<p align="center">
+  <img alt="Android 8+" src="https://img.shields.io/badge/Android-8.0%2B-0A0A0A?style=flat-square&logo=android&logoColor=FACC15">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-1.9-0A0A0A?style=flat-square&logo=kotlin&logoColor=FACC15">
+  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-0A0A0A?style=flat-square&logo=jetpackcompose&logoColor=FACC15">
+  <img alt="Privacy" src="https://img.shields.io/badge/dati-solo%20sul%20telefono-16A34A?style=flat-square">
+</p>
 
-## Stack
-- Kotlin
-- Jetpack Compose
-- Material 3
-- ViewModel / Navigation
-- Room / DataStore
+<p align="center">
+  Un'app Android per tenere i conti <b>a cicli di stipendio</b>, non a mesi di calendario.<br>
+  Registra da sola i pagamenti, capisce dove vanno i soldi e ti dice quanto puoi spendere oggi.
+</p>
 
-## Come avviare
-1. Aprire il progetto in Android Studio.
-2. Eseguire la task `./gradlew assembleDebug`.
+<p align="center">
+  <img src="docs/screenshots/home.png" width="23%" alt="Home">&nbsp;
+  <img src="docs/screenshots/mov.png" width="23%" alt="Movimenti">&nbsp;
+  <img src="docs/screenshots/goals.png" width="23%" alt="Obiettivi">&nbsp;
+  <img src="docs/screenshots/stats.png" width="23%" alt="Statistiche">
+</p>
+<p align="center"><sub>Home · Movimenti · Obiettivi · Statistiche — dati dimostrativi</sub></p>
 
-## Obiettivi di sviluppo
-- Ciclo finanziario basato sulla data di stipendio
-- Dashboard personalizzabile
-- OCR, analisi IA e widget da estendere nelle fasi successive
+---
+
+## Cosa fa
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>💶 Fino allo stipendio</h3>
+      Il mese parte dal giorno in cui arriva lo stipendio. La Home mostra entrate, uscite e
+      <b>quanto puoi spendere al giorno</b> fino al prossimo accredito, già al netto delle
+      spese ricorrenti che devono ancora arrivare (affitto, bollette, abbonamenti) e delle
+      quote per gli obiettivi.
+    </td>
+    <td width="50%" valign="top">
+      <h3>📲 Pagamenti registrati da soli</h3>
+      Legge le notifiche di <b>Google Wallet</b>, <b>Samsung Wallet</b> e <b>Intesa Sanpaolo</b>
+      (compreso l'accredito dello stipendio) e propone il movimento già compilato e
+      categorizzato. Nessun'altra app viene letta.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🧠 Statistiche da analista</h3>
+      Diagnosi del ciclo, tasso di risparmio, spese fisse sul reddito, confronto con la tua
+      media, pagamenti ricorrenti e <b>aumenti di prezzo</b> degli abbonamenti
+      (“Netflix: +1,00 €, 12 € in più l'anno”), con consigli concreti.
+    </td>
+    <td valign="top">
+      <h3>🎯 Obiettivi e spese previste</h3>
+      Fondo emergenza, vacanze, l'assicurazione di maggio: per ognuno l'app calcola la
+      quota mensile, ti dice se sei in linea e quanto pesa sul tuo margine reale.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🔔 Budget e avvisi</h3>
+      Budget per categoria con suggerimenti basati sullo storico, avvisi all'80% e al 100%,
+      promemoria delle scadenze e un <b>riepilogo ogni lunedì</b> della settimana appena
+      passata.
+    </td>
+    <td valign="top">
+      <h3>🔐 Sicurezza e backup</h3>
+      Blocco con <b>impronta o PIN</b>, backup completo in un file JSON da salvare dove vuoi
+      e ripristino in un tocco. Import dei movimenti da estratto conto (CSV/Excel).
+    </td>
+  </tr>
+</table>
+
+<table align="center">
+  <tr>
+    <td valign="middle" align="center"><img src="docs/screenshots/widget.png" width="360" alt="Widget"><br><sub>Widget per la schermata Home</sub></td>
+    <td valign="middle" align="center"><img src="docs/screenshots/home-light.png" width="200" alt="Tema chiaro"><br><sub>Tema chiaro</sub></td>
+  </tr>
+</table>
+
+## Privacy
+
+- **Niente server, niente account.** I dati restano nel database dell'app sul telefono.
+- L'accesso alle notifiche serve solo a riconoscere i pagamenti delle app supportate; tutto il resto viene ignorato.
+- Il backup è un file che crei tu e salvi dove vuoi tu.
+
+## Sotto il cofano
+
+| | |
+|---|---|
+| **Linguaggio** | Kotlin, coroutine e Flow |
+| **UI** | Jetpack Compose, Material 3, tema scuro e chiaro |
+| **Dati** | Room (KSP), DataStore |
+| **Widget** | Jetpack Glance |
+| **Lavori in background** | WorkManager (budget, scadenze, riepilogo settimanale) |
+| **Sicurezza** | AndroidX Biometric |
+
+```
+app/src/main/java/com/appgestionesoldi/
+├── data/       database, impostazioni, backup
+├── payments/   ascolto delle notifiche di pagamento
+├── planner/    avvisi e lavori pianificati
+├── security/   blocco con impronta/PIN
+├── utils/      analisi finanziaria, categorie, previsioni (testate)
+├── widget/     widget Glance
+└── *.kt        schermate Compose e ViewModel
+```
+
+## Compilare
+
+Serve **JDK 17** e l'Android SDK (minSdk 26, targetSdk 35).
+
+```bash
+./gradlew assembleDebug        # APK di debug
+./gradlew testDebugUnitTest    # test della logica finanziaria
+```
+
+## In arrivo
+
+- [ ] Saldo reale del conto e previsione a fine ciclo
+- [ ] Import dell'estratto conto in un tocco, con mappatura delle colonne ricordata
+- [ ] Backup automatico settimanale
+- [ ] Più conti
+- [ ] Report mensile in PDF

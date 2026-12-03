@@ -1,0 +1,184 @@
+package com.appgestionesoldi.payments
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Contactless
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.appgestionesoldi.data.database.Category
+import com.appgestionesoldi.data.database.PendingPayment
+import com.appgestionesoldi.ui.components.CategoryAvatar
+import com.appgestionesoldi.ui.components.FlatCard
+import com.appgestionesoldi.ui.formatEuro
+import com.appgestionesoldi.ui.formatSignedEuro
+import com.appgestionesoldi.ui.theme.AppTheme
+import com.appgestionesoldi.utils.Categories
+
+/** Stato dell'accesso alle notifiche, aggiornato ogni volta che si torna nell'app. */
+@Composable
+fun rememberPaymentDetectionEnabled(): Boolean {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var enabled by remember { mutableStateOf(PaymentListenerService.isEnabled(context)) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) enabled = PaymentListenerService.isEnabled(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return enabled
+}
+
+/** Chiede il permesso per le notifiche (Android 13+) e apre la schermata di sistema per l'accesso alle notifiche. */
+@Composable
+fun rememberOpenPaymentDetectionSettings(): () -> Unit {
+    val context = LocalContext.current
+    val openSystemSettings = {
+        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { openSystemSettings() }
+    return {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PaymentInbox.canPostNotifications(context)) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            openSystemSettings()
+        }
+    }
+}
+
+@Composable
+fun PaymentTipCard(onEnable: () -> Unit, onDismiss: () -> Unit) {
+    FlatCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Contactless, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                Spacer(Modifier.width(12.dp))
+                Text("Registra i pagamenti in automatico", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            Spacer(Modifier.padding(top = 6.dp))
+            Text(
+                "Quando paghi con Google Wallet, Samsung Wallet o l'app Intesa, o ti arriva un accredito come lo stipendio, ti chiediamo se registrarlo. Nessun dato lascia il telefono.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Non ora") }
+                Button(onClick = onEnable) { Text("Attiva") }
+            }
+        }
+    }
+}
+
+@Composable
+fun PendingPaymentCard(
+    payment: PendingPayment,
+    categories: List<Category>,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var category by remember(payment.id) { mutableStateOf(payment.suggestedCategory) }
+    var menuOpen by remember { mutableStateOf(false) }
+
+    FlatCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CategoryAvatar(category)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(payment.merchant, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Da ${payment.sourceApp}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                    formatSignedEuro(payment.amount),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (payment.amount > 0) AppTheme.finance.income else MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    AssistChip(
+                        onClick = { menuOpen = true },
+                        label = { Text(category) },
+                        trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = "Cambia categoria", modifier = Modifier.size(18.dp)) }
+                    )
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        // un'entrata può essere anche un giroconto o un rientro dai risparmi
+                        categories.filter { payment.amount > 0 || it.name != Categories.INCOME }.forEach { c ->
+                            DropdownMenuItem(text = { Text(c.name) }, onClick = { category = c.name; menuOpen = false })
+                        }
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Ignora") }
+                Button(onClick = { onConfirm(category) }) { Text("Registra") }
+            }
+        }
+    }
+}
+
+@Composable
+fun PaymentDetectionSettings(enabled: Boolean, onOpenSettings: () -> Unit) {
+    FlatCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (enabled) Icons.Default.CheckCircle else Icons.Default.Contactless,
+                    contentDescription = null,
+                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    if (enabled) "Rilevamento pagamenti attivo" else "Rilevamento pagamenti disattivato",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+            Text(
+                "L'app legge solo le notifiche di Google Wallet, Samsung Wallet e Intesa Sanpaolo (pagamenti e accrediti, come lo stipendio) e ti chiede sempre conferma prima di registrare. " +
+                    "Per attivarlo concedi l'\"Accesso alle notifiche\" a Finanze Smart.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.padding(top = 12.dp)) {
+                Text(if (enabled) "Gestisci accesso" else "Attiva")
+            }
+        }
+    }
+}

@@ -6,6 +6,8 @@ import com.appgestionesoldi.data.FinanceCycle
 import com.appgestionesoldi.data.SettingsRepository
 import com.appgestionesoldi.data.database.AppDatabase
 import com.appgestionesoldi.utils.Categories
+import com.appgestionesoldi.utils.UpcomingForecast
+import com.appgestionesoldi.utils.UpcomingPlanner
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -25,6 +27,8 @@ data class WidgetSnapshot(
     val topCategories: List<Pair<String, Double>>,
     /** Ultimi movimenti, dal più recente. */
     val recent: List<Transaction>,
+    /** Previsione fino allo stipendio (uscite attese, quanto resta al giorno). */
+    val forecast: UpcomingForecast? = null,
 ) {
     val remaining get() = income - expenses
     val spentRatio: Float
@@ -43,12 +47,17 @@ object WidgetData {
         val cycle = SettingsRepository(app).settings
             .map { FinanceCycle(salaryDay = it.salaryDay) }
             .distinctUntilChanged()
+        // Sei cicli di storico: servono a riconoscere le uscite ricorrenti ancora da arrivare
         val transactions = cycle.flatMapLatest { c ->
-            db.transactionDao().getTransactionsForPeriod(c.getPeriodStart(), c.getPeriodEnd())
-                .map { c.currentPeriodLabel() to it }
+            combine(db.transactionDao().getTransactionsFrom(c.getPeriodStart(-6)), db.savingsGoalDao().observeAll()) { all, goals ->
+                val start = c.getPeriodStart()
+                val end = c.getPeriodEnd()
+                val current = all.filter { t -> t.parsedDate?.let { !it.isBefore(start) && !it.isAfter(end) } == true }
+                Triple(c.currentPeriodLabel(), current, UpcomingPlanner.forecast(all, c, goals))
+            }
         }
-        return combine(transactions, db.pendingPaymentDao().observeAll()) { (label, list), pending ->
-            snapshot(label, list, pending.size)
+        return combine(transactions, db.pendingPaymentDao().observeAll()) { (label, list, forecast), pending ->
+            snapshot(label, list, pending.size).copy(forecast = forecast)
         }
     }
 

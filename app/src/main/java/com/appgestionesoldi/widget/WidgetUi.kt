@@ -69,6 +69,12 @@ internal fun balanceText(value: Double) = (if (value < -0.005) "−" else "") + 
 
 internal fun spentLine(s: WidgetSnapshot): String = when {
     s.income <= 0 && s.expenses <= 0 -> "Nessun movimento nel ciclo"
+    // con lo storico: quanto puoi spendere al giorno dopo le uscite già previste
+    s.income > 0 && s.forecast != null -> s.forecast.let { f ->
+        val until = f.cycleEnd.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ITALIAN))
+        if (f.freeToSpend > 0) "${formatEuro(f.dailyAllowance)} al giorno fino al $until"
+        else "Uscite attese oltre il disponibile"
+    }
     s.income <= 0 -> "Speso ${formatEuro(s.expenses)}"
     else -> "Speso il ${(s.spentRatio * 100).toInt()}% delle entrate"
 }

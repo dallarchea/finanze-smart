@@ -24,7 +24,12 @@ import com.appgestionesoldi.utils.GoalPlanner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.appgestionesoldi.utils.UpcomingPlanner
+import com.appgestionesoldi.utils.WeeklySummary
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.TimeUnit
 
 /**
@@ -34,6 +39,8 @@ import java.util.concurrent.TimeUnit
 object PlannerAlerts {
     private const val BUDGET_CHANNEL = "avvisi_budget"
     private const val DUE_CHANNEL = "spese_previste"
+    private const val WEEKLY_CHANNEL = "riepilogo_settimanale"
+    private const val WEEKLY_NOTIFICATION_ID = 7002
     private const val PREFS = "planner_alerts"
     private const val BUDGET_NOTIFICATION_ID = 7001
     private val mutex = Mutex()
@@ -46,6 +53,29 @@ object PlannerAlerts {
     suspend fun checkAll(context: Context) {
         checkBudgets(context)
         checkDueDates(context)
+        checkWeekly(context)
+    }
+
+    /** Riepilogo della settimana: al primo controllo dopo le 9 di lunedì, una volta per settimana. */
+    suspend fun checkWeekly(context: Context, now: LocalDateTime = LocalDateTime.now()) = mutex.withLock {
+        val app = context.applicationContext
+        val monday = now.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        if (now.isBefore(monday.atTime(9, 0))) return@withLock
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getString("weekly", null) == monday.toString()) return@withLock
+
+        val db = AppDatabase.getDatabase(app)
+        val cycle = FinanceCycle(salaryDay = SettingsRepository(app).settings.first().salaryDay)
+        val today = now.toLocalDate()
+        val from = minOf(today.minusWeeks(9), cycle.getPeriodStart(-6, today))
+        val transactions = db.transactionDao().getAll().filter { t -> t.parsedDate?.isBefore(from) == false }
+        val report = WeeklySummary.build(transactions, today)
+        prefs.edit().putString("weekly", monday.toString()).apply()
+        if (report == null) return@withLock
+
+        val forecast = UpcomingPlanner.forecast(transactions, cycle, db.savingsGoalDao().getAll(), today).takeIf { it.income > 0 }
+        notify(app, WEEKLY_CHANNEL, "Riepilogo settimanale", "Ogni lunedì: quanto hai speso nella settimana e come va il ciclo",
+            WEEKLY_NOTIFICATION_ID, report.title, report.lines(forecast?.dailyAllowance, forecast?.daysLeft))
     }
 
     /** Controlla le soglie di budget nel ciclo in corso e avvisa solo per quelle nuove. */

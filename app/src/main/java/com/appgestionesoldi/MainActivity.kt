@@ -4,7 +4,11 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import android.os.SystemClock
+import com.appgestionesoldi.security.LockScreen
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -88,13 +92,20 @@ import com.appgestionesoldi.utils.parseCsvData
 import com.appgestionesoldi.utils.parseExcelData
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    /** App bloccata finché l'utente non si autentica (se il blocco è attivo). */
+    private val locked = mutableStateOf(false)
+    private var lockEnabled = false
+    private var backgroundSince = 0L
     /** Richiesta dal widget di aprire subito il modulo "nuovo movimento". */
     private val openAddForm = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleIntent(intent)
+        // Letto subito, non dal flow: altrimenti i conti si vedrebbero per un attimo prima del blocco
+        lockEnabled = runBlocking { SettingsRepository(applicationContext).settings.first().appLock }
+        if (savedInstanceState == null || savedInstanceState.getBoolean(STATE_LOCKED, lockEnabled)) locked.value = lockEnabled
         enableEdgeToEdge()
         setContent {
             val viewModel: FinanceViewModel = viewModel(factory = FinanceViewModelFactory(applicationContext))
@@ -111,10 +122,29 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
+            LaunchedEffect(settings.appLock) { lockEnabled = settings.appLock }
             AppGestioneSoldiTheme(themeMode = settings.themeMode) {
-                FinanceApp(viewModel, openAddForm = openAddForm.value, onAddFormOpened = { openAddForm.value = false })
+                if (locked.value) LockScreen(onUnlocked = { locked.value = false })
+                else FinanceApp(viewModel, openAddForm = openAddForm.value, onAddFormOpened = { openAddForm.value = false })
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        backgroundSince = SystemClock.elapsedRealtime()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (lockEnabled && backgroundSince > 0 && SystemClock.elapsedRealtime() - backgroundSince > com.appgestionesoldi.security.AppLock.RELOCK_AFTER_MS) {
+            locked.value = true
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LOCKED, locked.value)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -128,6 +158,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_ADD_MOVEMENT = "com.appgestionesoldi.action.ADD_MOVEMENT"
+        private const val STATE_LOCKED = "locked"
     }
 }
 
@@ -297,6 +328,8 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                         onApplyBudgets = viewModel::applyBudgets,
                         onExport = viewModel::exportBackup,
                         onRestoreBackup = viewModel::restoreBackup,
+                        appLock = settings.appLock,
+                        onAppLockChange = viewModel::setAppLock,
                     )
                 }
             }

@@ -33,6 +33,10 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions")
     suspend fun getAll(): List<Transaction>
 
+    /** Emette a ogni modifica della tabella: usato per aggiornare i widget. */
+    @Query("SELECT * FROM transactions")
+    fun observeAll(): Flow<List<Transaction>>
+
     @Update
     suspend fun updateAll(transactions: List<Transaction>)
 

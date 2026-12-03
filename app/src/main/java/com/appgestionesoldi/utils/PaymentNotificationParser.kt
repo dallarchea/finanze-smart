@@ -1,7 +1,9 @@
 package com.appgestionesoldi.utils
 
-/** Pagamento riconosciuto in una notifica. [amount] è negativo (spesa). */
-data class DetectedPayment(val amount: Double, val merchant: String, val sourceApp: String)
+/** Movimento riconosciuto in una notifica: [amount] negativo = spesa, positivo = entrata (es. stipendio). */
+data class DetectedPayment(val amount: Double, val merchant: String, val sourceApp: String) {
+    val isIncome get() = amount > 0
+}
 
 /**
  * Riconosce i pagamenti nelle notifiche di wallet e app bancarie.
@@ -9,7 +11,11 @@ data class DetectedPayment(val amount: Double, val merchant: String, val sourceA
  */
 object PaymentNotificationParser {
 
-    private data class Source(val name: String, val requiresPaymentKeyword: Boolean)
+    /**
+     * [requiresPaymentKeyword]: l'app notifica anche altro, serve una parola che indichi un pagamento.
+     * [detectsIncome]: le notifiche di soldi in entrata (accrediti, bonifici ricevuti) diventano entrate.
+     */
+    private data class Source(val name: String, val requiresPaymentKeyword: Boolean, val detectsIncome: Boolean = false)
 
     /** App ascoltate. Le notifiche di tutte le altre app vengono ignorate. */
     private val sources = mapOf(
@@ -18,7 +24,8 @@ object PaymentNotificationParser {
         "com.samsung.android.samsungpay.gear" to Source("Samsung Wallet", requiresPaymentKeyword = false),
         // App bancarie: notificano anche altro (bonifici in entrata, avvisi), quindi
         // serve una parola che indichi un pagamento.
-        "com.latuabancaperandroid" to Source("Intesa Sanpaolo", requiresPaymentKeyword = true),
+        // L'accredito dello stipendio non ha una notifica del wallet: lo prendiamo dalla banca.
+        "com.latuabancaperandroid" to Source("Intesa Sanpaolo", requiresPaymentKeyword = true, detectsIncome = true),
     )
 
     /** Pacchetto usato da `adb shell cmd notification post` per i test in debug. */
@@ -28,28 +35,45 @@ object PaymentNotificationParser {
         packageName in sources || (allowDebug && packageName == DEBUG_TEST_PACKAGE)
 
     private val paymentKeywords = listOf("pagamento", "pagato", "addebito", "acquisto", "speso", "transazione", "prelievo", "payment", "paid")
-    private val incomeKeywords = listOf("ricevut", "accredit", "rimbors", "in entrata", "refund", "received", "stornat", "annullat", "rifiutat", "declined", "non riuscit")
+    private val incomingKeywords = listOf("ricevut", "accredit", "in entrata", "received", "stipendio", "emolument", "rimbors", "refund", "stornat")
+    private val failedKeywords = listOf("annullat", "rifiutat", "declined", "non riuscit", "negat", "fallit")
 
     private const val NUM = """\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?"""
     private val amountRegex = Regex("""(?:€|EUR)\s?($NUM)|($NUM)\s?(?:€|EUR)""", RegexOption.IGNORE_CASE)
 
     fun parse(packageName: String, title: String?, text: String?, allowDebug: Boolean = false): DetectedPayment? {
         val source = sources[packageName]
-            ?: if (allowDebug && packageName == DEBUG_TEST_PACKAGE) Source("Test", requiresPaymentKeyword = false) else return null
+            ?: if (allowDebug && packageName == DEBUG_TEST_PACKAGE) Source("Test", requiresPaymentKeyword = false, detectsIncome = true) else return null
 
         val t = title.orEmpty().trim()
         val body = text.orEmpty().trim()
         val all = "$t $body"
         val lower = all.lowercase()
 
-        if (incomeKeywords.any { lower.contains(it) }) return null
-        if (source.requiresPaymentKeyword && paymentKeywords.none { lower.contains(it) }) return null
+        if (failedKeywords.any { lower.contains(it) }) return null
+        val incoming = incomingKeywords.any { lower.contains(it) }
+        // Soldi in entrata: li registriamo solo dalle app che lo prevedono (la banca), mai dal wallet
+        if (incoming && !source.detectsIncome) return null
+        if (!incoming && source.requiresPaymentKeyword && paymentKeywords.none { lower.contains(it) }) return null
 
         val match = amountRegex.find(all) ?: return null
         val amount = parseAmount(match.groupValues[1].ifEmpty { match.groupValues[2] }.replace(" ", ""))
         if (amount <= 0.0) return null
 
-        return DetectedPayment(-amount, extractMerchant(t, body, source.name), source.name)
+        return if (incoming) DetectedPayment(amount, extractPayer(t, body), source.name)
+        else DetectedPayment(-amount, extractMerchant(t, body, source.name), source.name)
+    }
+
+    private val payerAfter = Regex("""\b(?:da|dall[ao]?|ordinante:?)\s+(.+?)(?:\s+con\s|\s+il\s|\s+sul\s|\s+per\s|[,.;]\s|\s*$)""", RegexOption.IGNORE_CASE)
+
+    /** Chi ha mandato i soldi: "… da MARIO ROSSI", altrimenti "Stipendio" o il titolo della notifica. */
+    private fun extractPayer(title: String, body: String): String {
+        payerAfter.find(body)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() && !amountRegex.containsMatchIn(it) }
+            ?.let { return it.take(60) }
+        val lower = "$title $body".lowercase()
+        if ("stipendio" in lower || "emolument" in lower) return "Stipendio"
+        if (title.isNotBlank() && !amountRegex.containsMatchIn(title) && title.lowercase() !in genericTitles) return title.take(60)
+        return if ("bonifico" in lower) "Bonifico ricevuto" else "Accredito"
     }
 
     private val merchantAfter = Regex("""(?:presso|da|at|a favore di|merchant:?)\s+(.+?)(?:\s+con\s|\s+il\s|\s+alle\s|\s+tramite\s|[,.;]\s|\s*$)""", RegexOption.IGNORE_CASE)
@@ -68,5 +92,6 @@ object PaymentNotificationParser {
         return cleaned.takeIf { it.length in 2..60 } ?: fallback
     }
 
-    private val genericTitles = setOf("pagamento", "pagamento effettuato", "google wallet", "samsung wallet", "intesa sanpaolo", "transazione", "nuovo pagamento", "payment")
+    private val genericTitles = setOf("pagamento", "pagamento effettuato", "google wallet", "samsung wallet", "intesa sanpaolo", "transazione", "nuovo pagamento", "payment",
+        "bonifico", "bonifico ricevuto", "accredito", "nuovo accredito", "entrata", "movimento in entrata", "avviso")
 }

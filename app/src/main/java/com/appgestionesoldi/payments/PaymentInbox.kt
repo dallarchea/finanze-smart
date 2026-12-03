@@ -19,6 +19,7 @@ import com.appgestionesoldi.data.database.PendingPayment
 import com.appgestionesoldi.ui.formatEuro
 import com.appgestionesoldi.utils.Categorizer
 import com.appgestionesoldi.utils.DetectedPayment
+import com.appgestionesoldi.widget.FinanceWidgets
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
@@ -63,6 +64,7 @@ object PaymentInbox {
         val id = pendingDao.insert(pending).toInt()
         PaymentDebugLog.log(context, "  in attesa #$id categoria=$category, notifica permessa=${canPostNotifications(context)}")
         showPrompt(context, pending.copy(id = id))
+        FinanceWidgets.refresh(context)
     }
 
     suspend fun confirm(context: Context, id: Int, category: String? = null) {
@@ -82,12 +84,15 @@ object PaymentInbox {
         db.pendingPaymentDao().delete(id)
         PaymentDebugLog.log(context, "  confermato #$id")
         cancelPrompt(context, id)
+        FinanceWidgets.refresh(context)
+        com.appgestionesoldi.planner.PlannerAlerts.checkBudgets(context)
     }
 
     suspend fun dismiss(context: Context, id: Int) {
         AppDatabase.getDatabase(context).pendingPaymentDao().delete(id)
         PaymentDebugLog.log(context, "  ignorato #$id")
         cancelPrompt(context, id)
+        FinanceWidgets.refresh(context)
     }
 
     fun canPostNotifications(context: Context): Boolean =
@@ -112,7 +117,7 @@ object PaymentInbox {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_payment)
             .setColor(0xFF16A34A.toInt())
-            .setContentTitle("Registrare ${formatEuro(p.amount)}?")
+            .setContentTitle(if (p.amount > 0) "Registrare entrata di ${formatEuro(p.amount)}?" else "Registrare ${formatEuro(p.amount)}?")
             .setContentText("${p.merchant} · ${p.suggestedCategory}")
             .setSubText(p.sourceApp)
             .setContentIntent(open)

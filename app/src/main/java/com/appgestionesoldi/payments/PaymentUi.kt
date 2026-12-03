@@ -47,6 +47,8 @@ import com.appgestionesoldi.data.database.PendingPayment
 import com.appgestionesoldi.ui.components.CategoryAvatar
 import com.appgestionesoldi.ui.components.FlatCard
 import com.appgestionesoldi.ui.formatEuro
+import com.appgestionesoldi.ui.formatSignedEuro
+import com.appgestionesoldi.ui.theme.AppTheme
 import com.appgestionesoldi.utils.Categories
 
 /** Stato dell'accesso alle notifiche, aggiornato ogni volta che si torna nell'app. */
@@ -93,7 +95,7 @@ fun PaymentTipCard(onEnable: () -> Unit, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.padding(top = 6.dp))
             Text(
-                "Quando paghi con Google Wallet, Samsung Wallet o l'app Intesa, ti chiediamo se registrare la spesa. Nessun dato lascia il telefono.",
+                "Quando paghi con Google Wallet, Samsung Wallet o l'app Intesa, o ti arriva un accredito come lo stipendio, ti chiediamo se registrarlo. Nessun dato lascia il telefono.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )
@@ -124,7 +126,11 @@ fun PendingPaymentCard(
                     Text(payment.merchant, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("Da ${payment.sourceApp}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("−" + formatEuro(payment.amount), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    formatSignedEuro(payment.amount),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (payment.amount > 0) AppTheme.finance.income else MaterialTheme.colorScheme.onSurface
+                )
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
@@ -134,7 +140,8 @@ fun PendingPaymentCard(
                         trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = "Cambia categoria", modifier = Modifier.size(18.dp)) }
                     )
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        categories.filter { it.name != Categories.INCOME }.forEach { c ->
+                        // un'entrata può essere anche un giroconto o un rientro dai risparmi
+                        categories.filter { payment.amount > 0 || it.name != Categories.INCOME }.forEach { c ->
                             DropdownMenuItem(text = { Text(c.name) }, onClick = { category = c.name; menuOpen = false })
                         }
                     }
@@ -163,7 +170,7 @@ fun PaymentDetectionSettings(enabled: Boolean, onOpenSettings: () -> Unit) {
                 )
             }
             Text(
-                "L'app legge solo le notifiche di Google Wallet, Samsung Wallet e Intesa Sanpaolo e ti chiede sempre conferma prima di registrare. " +
+                "L'app legge solo le notifiche di Google Wallet, Samsung Wallet e Intesa Sanpaolo (pagamenti e accrediti, come lo stipendio) e ti chiede sempre conferma prima di registrare. " +
                     "Per attivarlo concedi l'\"Accesso alle notifiche\" a Finanze Smart.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

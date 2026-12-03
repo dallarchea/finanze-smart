@@ -18,6 +18,19 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import com.appgestionesoldi.ui.theme.ThemeMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import com.appgestionesoldi.utils.FinancialAnalysis
+import com.appgestionesoldi.utils.FinancialReport
+import kotlinx.coroutines.flow.debounce
+import com.appgestionesoldi.widget.FinanceWidgets
+import com.appgestionesoldi.data.database.SavingsGoal
+import com.appgestionesoldi.planner.PlannerAlerts
+import com.appgestionesoldi.utils.BudgetSuggestion
+import com.appgestionesoldi.utils.GoalPlan
+import com.appgestionesoldi.utils.GoalPlanner
+import com.appgestionesoldi.utils.PlanSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,7 +45,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class FinanceViewModel(
     private val db: AppDatabase,
     private val settingsStore: SettingsStore,
@@ -61,25 +74,94 @@ class FinanceViewModel(
 
     val allCategories: Flow<List<Category>> = db.categoryDao().getAllCategories()
 
-    /** Spese totali degli ultimi 6 cicli, etichettate con il mese di inizio ciclo. */
-    val historicalExpenses: Flow<List<Pair<String, Double>>> = cycle.flatMapLatest { currentCycle ->
-        val sixMonthsAgo = currentCycle.getPeriodStart(-5)
-        db.transactionDao().getTransactionsFrom(sixMonthsAgo).map { transactions ->
-            (-5..0).map { offset ->
-                val start = currentCycle.getPeriodStart(offset)
-                val end = currentCycle.getPeriodEnd(offset)
-                val total = transactions
-                    .filter { it.parsedDate != null && !it.parsedDate.isBefore(start) && !it.parsedDate.isAfter(end) && it.amount < 0 && !Categories.isExcluded(it.category) }
-                    .sumOf { kotlin.math.abs(it.amount) }
-                val label = start.format(DateTimeFormatter.ofPattern("MMM", Locale.ITALIAN))
-                    .replaceFirstChar { it.uppercase() }
-                label to total
+    /** Analisi di bilancio sugli ultimi 12 cicli: statistiche, indici, consigli. */
+    val financialReport: Flow<FinancialReport> = cycle.flatMapLatest { currentCycle ->
+        db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-11))
+            .map { FinancialAnalysis.analyze(it, currentCycle) }
+    }.flowOn(Dispatchers.Default)
+
+    /** Pagamenti rilevati dalle notifiche in attesa di conferma. */
+    val pendingPayments: Flow<List<PendingPayment>> = db.pendingPaymentDao().observeAll()
+
+    /** Obiettivi di risparmio e spese previste, con quota mensile e stato. */
+    val goalPlans: Flow<List<GoalPlan>> = db.savingsGoalDao().observeAll()
+        .map { goals -> val today = LocalDate.now(); goals.map { GoalPlanner.plan(it, today) } }
+
+    /** Totale delle quote mensili confrontato con il margine medio degli ultimi cicli. */
+    val planSummary: Flow<PlanSummary> = combine(goalPlans, financialReport) { plans, report ->
+        GoalPlanner.summary(plans, if (report.monthsAnalyzed > 0) report.avgIncome - report.avgExpenses else null)
+    }
+
+    val budgetSuggestions: Flow<List<BudgetSuggestion>> = financialReport.map { GoalPlanner.suggestBudgets(it) }
+
+    /** Spesa media mensile per le necessità: base per il fondo emergenza (3 mesi). */
+    val essentialMonthly: Flow<Double> = financialReport.map { r ->
+        r.categories.filter { it.name in FinancialAnalysis.NEEDS_CATEGORIES }.sumOf { it.average }
+    }
+
+    init {
+        // Tiene allineati i widget della Home con quello che succede nell'app
+        viewModelScope.launch {
+            combine(db.transactionDao().observeAll(), db.pendingPaymentDao().observeAll(), settings) { _, _, _ -> }
+                .debounce(800)
+                .collect { FinanceWidgets.refresh(appContext) }
+        }
+        // Avvisi sui budget quando cambiano movimenti o budget
+        viewModelScope.launch {
+            combine(db.transactionDao().observeAll(), db.categoryDao().getAllCategories(), settings) { _, _, _ -> }
+                .debounce(1500)
+                .collect { PlannerAlerts.checkBudgets(appContext) }
+        }
+        PlannerAlerts.schedule(appContext)
+    }
+
+    fun saveGoal(goal: SavingsGoal) {
+        viewModelScope.launch {
+            if (goal.id == 0) db.savingsGoalDao().insert(goal) else db.savingsGoalDao().update(goal)
+            PlannerAlerts.checkDueDates(appContext)
+        }
+    }
+
+    fun deleteGoal(goal: SavingsGoal) {
+        viewModelScope.launch { db.savingsGoalDao().delete(goal) }
+    }
+
+    /** Aggiunge (o toglie, con importo negativo) soldi accantonati. */
+    fun addToGoal(goal: SavingsGoal, amount: Double) {
+        viewModelScope.launch {
+            val updated = goal.copy(saved = (goal.saved + amount).coerceAtLeast(0.0))
+            db.savingsGoalDao().update(updated)
+            if (updated.saved >= updated.target && goal.saved < goal.target) {
+                _messages.emit(if (goal.isPlannedExpense) "${goal.name}: accantonato tutto" else "Obiettivo ${goal.name} raggiunto!")
             }
         }
     }
 
-    /** Pagamenti rilevati dalle notifiche in attesa di conferma. */
-    val pendingPayments: Flow<List<PendingPayment>> = db.pendingPaymentDao().observeAll()
+    /** Spesa prevista pagata: le annuali ripartono per l'anno dopo, le altre si chiudono. */
+    fun markPlannedPaid(goal: SavingsGoal) {
+        viewModelScope.launch {
+            val next = GoalPlanner.afterPayment(goal)
+            if (next != null) {
+                db.savingsGoalDao().update(next)
+                _messages.emit("${goal.name} pagata · prossima scadenza ${next.dueDate!!.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ITALIAN))}")
+            } else {
+                db.savingsGoalDao().delete(goal)
+                _messages.emit("${goal.name} pagata")
+            }
+        }
+    }
+
+    fun applyBudgets(suggestions: List<BudgetSuggestion>) {
+        viewModelScope.launch {
+            val byName = db.categoryDao().getAllOnce().associateBy { it.name }
+            suggestions.forEach { s ->
+                val existing = byName[s.category]
+                if (existing != null) db.categoryDao().update(existing.copy(budget = s.suggested))
+                else db.categoryDao().insert(Category(name = s.category, budget = s.suggested))
+            }
+            _messages.emit("Budget impostati su ${suggestions.size} categorie")
+        }
+    }
 
     fun confirmPending(payment: PendingPayment, category: String) {
         viewModelScope.launch {
@@ -127,7 +209,7 @@ class FinanceViewModel(
             // Conteggio per chiave: due movimenti identici nello stesso file sono legittimi,
             // ma reimportando lo stesso file non vanno duplicati.
             val all = db.transactionDao().getAll()
-            // Pagamenti già registrati dal wallet: la riga della banca li conferma, non li duplica
+            // Movimenti già registrati da una notifica (wallet o banca): la riga dell'estratto conto li conferma, non li duplica
             val walletUnmatched = all.filter { it.source == Transaction.SOURCE_WALLET && it.parsedDate != null }.toMutableList()
             val confirmedByBank = mutableListOf<Transaction>()
             val existing = all
@@ -142,8 +224,8 @@ class FinanceViewModel(
                     existing[key] = already - 1
                     return@mapNotNull null
                 }
-                if (parsed != null && r.amount < 0) {
-                    // la banca contabilizza la spesa fino a qualche giorno dopo il pagamento
+                if (parsed != null) {
+                    // la banca contabilizza il movimento fino a qualche giorno dopo la notifica
                     val match = walletUnmatched.firstOrNull {
                         kotlin.math.abs(it.amount - r.amount) < 0.005 &&
                             !parsed.isBefore(it.parsedDate) && !parsed.isAfter(it.parsedDate!!.plusDays(4))
@@ -170,7 +252,7 @@ class FinanceViewModel(
             _messages.emit(
                 when {
                     fresh.isEmpty() && confirmedByBank.isEmpty() -> "Tutti i movimenti erano già stati importati"
-                    confirmedByBank.isNotEmpty() -> "Importati ${fresh.size} movimenti · ${confirmedByBank.size} pagamenti wallet confermati"
+                    confirmedByBank.isNotEmpty() -> "Importati ${fresh.size} movimenti · ${confirmedByBank.size} già registrati dalle notifiche"
                     skipped > 0 -> "Importati ${fresh.size} movimenti · $skipped già presenti"
                     else -> "Importati ${fresh.size} movimenti"
                 }

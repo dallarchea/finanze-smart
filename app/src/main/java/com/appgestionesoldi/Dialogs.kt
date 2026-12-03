@@ -56,12 +56,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.appgestionesoldi.data.database.Category
 import com.appgestionesoldi.payments.PaymentDetectionSettings
+import com.appgestionesoldi.widget.HomeWidgetsSettings
 import com.appgestionesoldi.payments.rememberOpenPaymentDetectionSettings
 import com.appgestionesoldi.payments.rememberPaymentDetectionEnabled
 import com.appgestionesoldi.ui.components.CategoryAvatar
 import com.appgestionesoldi.ui.components.FlatCard
 import com.appgestionesoldi.ui.components.SectionHeader
 import com.appgestionesoldi.ui.theme.ThemeMode
+import com.appgestionesoldi.utils.BudgetSuggestion
+import com.appgestionesoldi.utils.FinancialAnalysis.euro
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -83,7 +90,10 @@ fun SettingsScreen(
     onAddCategory: (String) -> Unit,
     onDeleteCategory: (Category) -> Unit,
     onUpdateCategoryBudget: (Category, Double) -> Unit,
+    budgetSuggestions: List<BudgetSuggestion> = emptyList(),
+    onApplyBudgets: (List<BudgetSuggestion>) -> Unit = {},
 ) {
+    var showSuggestions by remember { mutableStateOf(false) }
     var salaryText by remember(salaryDay) { mutableStateOf(salaryDay.toString()) }
     var newCategory by remember { mutableStateOf("") }
 
@@ -102,6 +112,9 @@ fun SettingsScreen(
                 onOpenSettings = rememberOpenPaymentDetectionSettings()
             )
         }
+
+        item { SectionHeader("Widget nella Home") }
+        item { HomeWidgetsSettings() }
 
         item { SectionHeader("Ciclo finanziario") }
         item {
@@ -125,6 +138,27 @@ fun SettingsScreen(
         }
 
         item { SectionHeader("Categorie e budget") }
+        item {
+            FlatCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        "Con un budget per categoria ricevi un avviso quando arrivi all'80% e quando lo superi.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showSuggestions = true },
+                        enabled = budgetSuggestions.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (budgetSuggestions.isEmpty()) "Servono più movimenti per suggerire i budget" else "Suggerisci budget dalle tue spese")
+                    }
+                }
+            }
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -158,6 +192,60 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (showSuggestions) {
+        BudgetSuggestionsDialog(
+            suggestions = budgetSuggestions,
+            current = categories.associate { it.name to it.budget },
+            onDismiss = { showSuggestions = false },
+            onApply = { onApplyBudgets(it); showSuggestions = false }
+        )
+    }
+}
+
+@Composable
+private fun BudgetSuggestionsDialog(
+    suggestions: List<BudgetSuggestion>,
+    current: Map<String, Double>,
+    onDismiss: () -> Unit,
+    onApply: (List<BudgetSuggestion>) -> Unit,
+) {
+    val selected = remember { mutableStateListOf<String>().apply { addAll(suggestions.map { it.category }) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Budget suggeriti") },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                item {
+                    Text(
+                        "Calcolati sulla media dei tuoi ultimi mesi: −10% su ristoranti, shopping, tempo libero e abbonamenti, dove è più facile risparmiare.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                items(suggestions, key = { it.category }) { s ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable {
+                        if (s.category in selected) selected.remove(s.category) else selected.add(s.category)
+                    }) {
+                        Checkbox(checked = s.category in selected, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(s.category, style = MaterialTheme.typography.bodyLarge)
+                            val now = current[s.category]?.takeIf { it > 0 }?.let { " · ora ${euro(it)}" } ?: ""
+                            Text(s.reason + now, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(euro(s.suggested), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onApply(suggestions.filter { it.category in selected }) }, enabled = selected.isNotEmpty()) {
+                Text("Applica")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -193,6 +281,12 @@ private fun CategoryBudgetRow(
             if (category.name != "Entrate") {
                 var budget by remember(category.id) {
                     mutableStateOf(if (category.budget > 0) category.budget.toBigDecimal().stripTrailingZeros().toPlainString() else "")
+                }
+                // budget cambiato da fuori (suggerimenti applicati): aggiorna il campo
+                LaunchedEffect(category.budget) {
+                    if ((budget.toDoubleOrNull() ?: 0.0) != category.budget) {
+                        budget = if (category.budget > 0) category.budget.toBigDecimal().stripTrailingZeros().toPlainString() else ""
+                    }
                 }
                 OutlinedTextField(
                     value = budget,

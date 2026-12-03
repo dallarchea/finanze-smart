@@ -31,8 +31,21 @@ class PaymentNotificationParserTest {
     }
 
     @Test
-    fun `ignora entrate, rimborsi e notifiche non di pagamento`() {
-        assertNull(PaymentNotificationParser.parse(intesa, "Bonifico", "Hai ricevuto un bonifico di 500,00 €"))
+    fun `entrate dalla banca diventano movimenti positivi`() {
+        val bonifico = PaymentNotificationParser.parse(intesa, "Bonifico ricevuto", "Hai ricevuto un bonifico di 500,00 € da MARIO ROSSI")!!
+        assertEquals(500.0, bonifico.amount, 0.001)
+        assertEquals("MARIO ROSSI", bonifico.merchant)
+
+        val stipendio = PaymentNotificationParser.parse(intesa, "Accredito", "Accredito emolumenti di € 1.850,00 sul tuo conto")!!
+        assertEquals(1850.0, stipendio.amount, 0.001)
+        assertEquals("Stipendio", stipendio.merchant)
+
+        assertEquals("Bonifico ricevuto", PaymentNotificationParser.parse(intesa, "Bonifico", "Hai ricevuto un bonifico di 500,00 €")!!.merchant)
+    }
+
+    @Test
+    fun `ignora rimborsi del wallet, operazioni fallite e notifiche non di pagamento`() {
+        assertNull(PaymentNotificationParser.parse(intesa, "Bonifico non riuscito", "Il bonifico di 500,00 € è stato rifiutato"))
         assertNull(PaymentNotificationParser.parse(intesa, "Avviso", "Il tuo estratto conto di novembre è disponibile"))
         assertNull(PaymentNotificationParser.parse(intesa, "Offerta", "Prestito fino a 30.000 €"))
         assertNull(PaymentNotificationParser.parse(wallet, "Rimborso", "Rimborso di 4,50 € da Bar Centrale"))

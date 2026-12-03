@@ -2,36 +2,48 @@ package com.appgestionesoldi.ui.dialogs
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,127 +51,360 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.appgestionesoldi.data.FinanceCycle
 import com.appgestionesoldi.data.database.Category
+import com.appgestionesoldi.ui.components.CategoryAvatar
+import com.appgestionesoldi.ui.components.FlatCard
+import com.appgestionesoldi.ui.components.SectionHeader
+import com.appgestionesoldi.ui.theme.ThemeMode
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// ---------------------------------------------------------------------------
+// Impostazioni (schermata intera)
+// ---------------------------------------------------------------------------
 
 @Composable
-fun SettingsDialog(
-    currentCycle: FinanceCycle,
+fun SettingsScreen(
+    salaryDay: Int,
+    themeMode: ThemeMode,
     categories: List<Category>,
-    onDismiss: () -> Unit,
-    onSaveCycle: (FinanceCycle) -> Unit,
+    onSalaryDayChange: (Int) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onDeleteAll: () -> Unit,
     onAddCategory: (String) -> Unit,
     onDeleteCategory: (Category) -> Unit,
-    onUpdateCategoryBudget: (Category, Double) -> Unit
+    onUpdateCategoryBudget: (Category, Double) -> Unit,
 ) {
-    var salaryDay by remember { mutableStateOf(currentCycle.salaryDay.toString()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Impostazioni Finanziarie") },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Giorno accredito stipendio (1-31):", style = MaterialTheme.typography.bodyMedium)
-                        OutlinedTextField(value = salaryDay, onValueChange = { salaryDay = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("Il Budget viene calcolato in automatico in base alle Entrate caricate nel periodo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        Button(onClick = onDeleteAll, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                            Text("Elimina tutte le transazioni")
-                        }
-                    }
-                }
+    var salaryText by remember(salaryDay) { mutableStateOf(salaryDay.toString()) }
+    var newCategory by remember { mutableStateOf("") }
 
-                item {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    CategoryManager(categories = categories, onAddCategory = onAddCategory, onDeleteCategory = onDeleteCategory, onUpdateCategoryBudget = onUpdateCategoryBudget)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 48.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { SectionHeader("Aspetto") }
+        item { ThemeSelector(themeMode, onThemeModeChange) }
+
+        item { SectionHeader("Ciclo finanziario") }
+        item {
+            FlatCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    OutlinedTextField(
+                        value = salaryText,
+                        onValueChange = { v ->
+                            salaryText = v.filter { it.isDigit() }.take(2)
+                            salaryText.toIntOrNull()?.takeIf { it in 1..31 }?.let(onSalaryDayChange)
+                        },
+                        label = { Text("Giorno di accredito stipendio") },
+                        supportingText = { Text("Il ciclo va da questo giorno al giorno prima del mese successivo.") },
+                        singleLine = true,
+                        isError = salaryText.toIntOrNull()?.let { it !in 1..31 } ?: true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                val day = salaryDay.toIntOrNull()?.coerceIn(1, 31) ?: currentCycle.salaryDay
-                onSaveCycle(currentCycle.copy(salaryDay = day))
-            }) { Text("Salva") }
-        },
-        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("Annulla") } }
-    )
-}
-
-@Composable
-fun CategoryManager(
-    categories: List<Category>,
-    onAddCategory: (String) -> Unit,
-    onDeleteCategory: (Category) -> Unit,
-    onUpdateCategoryBudget: (Category, Double) -> Unit
-) {
-    var newCategoryName by remember { mutableStateOf("") }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Gestione Categorie", style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = newCategoryName, onValueChange = { newCategoryName = it }, label = { Text("Nuova categoria") }, modifier = Modifier.weight(1f))
-            IconButton(onClick = { onAddCategory(newCategoryName); newCategoryName = "" }) { Icon(Icons.Default.AddCircle, contentDescription = "Aggiungi Categoria") }
         }
-        Text("Categorie esistenti:", style = MaterialTheme.typography.labelMedium)
-        Box(modifier = Modifier.heightIn(max = 200.dp)) {
-            LazyColumn {
-                items(categories) { category ->
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(category.name, modifier = Modifier.weight(1f))
-                        if (category.name != "Entrate") {
-                            var budget by remember { mutableStateOf(if (category.budget > 0) category.budget.toString() else "") }
-                            OutlinedTextField(value = budget, onValueChange = { budget = it; onUpdateCategoryBudget(category, it.toDoubleOrNull() ?: 0.0) }, label = { Text("Budget €") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(100.dp).padding(horizontal = 8.dp))
-                        }
-                        IconButton(onClick = { onDeleteCategory(category) }) { Icon(Icons.Default.Delete, contentDescription = "Elimina ${category.name}", tint = MaterialTheme.colorScheme.error) }
-                    }
-                    HorizontalDivider()
-                }
+
+        item { SectionHeader("Categorie e budget") }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = newCategory,
+                    onValueChange = { newCategory = it },
+                    placeholder = { Text("Nuova categoria") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                IconButton(
+                    onClick = { onAddCategory(newCategory); newCategory = "" },
+                    enabled = newCategory.isNotBlank()
+                ) { Icon(Icons.Default.Add, contentDescription = "Aggiungi categoria") }
+            }
+        }
+        items(categories, key = { it.id }) { category ->
+            CategoryBudgetRow(category, onDeleteCategory, onUpdateCategoryBudget)
+        }
+
+        item { SectionHeader("Dati") }
+        item {
+            OutlinedButton(
+                onClick = onDeleteAll,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Elimina tutte le transazioni")
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThemeSelector(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+    val options = listOf(ThemeMode.SYSTEM to "Sistema", ThemeMode.LIGHT to "Chiaro", ThemeMode.DARK to "Scuro")
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, (mode, label) ->
+            SegmentedButton(
+                selected = selected == mode,
+                onClick = { onSelect(mode) },
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.secondary,
+                    activeContentColor = MaterialTheme.colorScheme.onSecondary,
+                )
+            ) { Text(label) }
+        }
+    }
+}
+
+@Composable
+private fun CategoryBudgetRow(
+    category: Category,
+    onDelete: (Category) -> Unit,
+    onUpdateBudget: (Category, Double) -> Unit,
+) {
+    FlatCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CategoryAvatar(category.name, isIncome = category.name == "Entrate", size = 36.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(category.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            if (category.name != "Entrate") {
+                var budget by remember(category.id) {
+                    mutableStateOf(if (category.budget > 0) category.budget.toBigDecimal().stripTrailingZeros().toPlainString() else "")
+                }
+                OutlinedTextField(
+                    value = budget,
+                    onValueChange = { v ->
+                        budget = v.replace(',', '.').filter { it.isDigit() || it == '.' }
+                        onUpdateBudget(category, budget.toDoubleOrNull() ?: 0.0)
+                    },
+                    placeholder = { Text("Budget") },
+                    suffix = { Text("€") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.width(120.dp)
+                )
+            }
+            IconButton(onClick = { onDelete(category) }) {
+                Icon(Icons.Default.Delete, contentDescription = "Elimina ${category.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scelta azione dal pulsante +
+// ---------------------------------------------------------------------------
+
+@Composable
+fun AddActionChooser(onManual: () -> Unit, onImport: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Aggiungi", style = MaterialTheme.typography.headlineSmall)
+        ActionRow(Icons.Default.EditNote, "Nuovo movimento", "Inserisci a mano una spesa o un'entrata", onManual)
+        ActionRow(Icons.Default.UploadFile, "Importa estratto conto", "File CSV o Excel della tua banca", onImport)
+    }
+}
+
+@Composable
+private fun ActionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    FlatCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHighest, onClick = onClick) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Nuovo movimento manuale
+// ---------------------------------------------------------------------------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddTransactionForm(
+    categories: List<Category>,
+    onSave: (description: String, amount: Double, category: String, date: LocalDate) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var isExpense by remember { mutableStateOf(true) }
+    var amountText by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(LocalDate.now()) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val categoryOptions = categories.map { it.name }.filter { if (isExpense) it != "Entrate" else true }
+    var category by remember(isExpense) { mutableStateOf(if (isExpense) categoryOptions.firstOrNull() ?: "Altre Uscite" else "Entrate") }
+    val amount = amountText.replace(',', '.').toDoubleOrNull()
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Nuovo movimento", style = MaterialTheme.typography.headlineSmall)
+
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf(true to "Uscita", false to "Entrata").forEachIndexed { i, (expense, label) ->
+                SegmentedButton(
+                    selected = isExpense == expense,
+                    onClick = { isExpense = expense },
+                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondary,
+                        activeContentColor = MaterialTheme.colorScheme.onSecondary,
+                    )
+                ) { Text(label) }
+            }
+        }
+
+        OutlinedTextField(
+            value = amountText,
+            onValueChange = { v -> amountText = v.filter { it.isDigit() || it == ',' || it == '.' } },
+            label = { Text("Importo") },
+            suffix = { Text("€") },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.headlineSmall,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        OutlinedTextField(
+            value = description,
+            onValueChange = { description = it },
+            label = { Text("Descrizione") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (isExpense) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(categoryOptions) { c ->
+                    FilterChip(
+                        selected = category == c,
+                        onClick = { category = c },
+                        label = { Text(c) },
+                        shape = MaterialTheme.shapes.extraLarge,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                        )
+                    )
+                }
+            }
+        }
+
+        FlatCard(Modifier.fillMaxWidth(), onClick = { showDatePicker = true }) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Text(date.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ITALIAN)).replaceFirstChar { it.uppercase() })
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(52.dp)) { Text("Annulla") }
+            Button(
+                onClick = {
+                    val signed = if (isExpense) -kotlin.math.abs(amount!!) else kotlin.math.abs(amount!!)
+                    onSave(description.ifBlank { category }, signed, category, date)
+                },
+                enabled = amount != null && amount > 0,
+                modifier = Modifier.weight(1f).height(52.dp)
+            ) { Text("Salva") }
+        }
+    }
+
+    if (showDatePicker) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Annulla") } }
+        ) { DatePicker(state = state) }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Mappatura colonne import
+// ---------------------------------------------------------------------------
+
 @Composable
 fun CsvMappingDialog(
     headers: List<String>,
     onDismiss: () -> Unit,
-    onConfirm: (String, String, String) -> Unit
+    onConfirm: (date: String, amount: String, description: String, category: String?) -> Unit
 ) {
-    var dateSelection by remember { mutableStateOf(headers.firstOrNull() ?: "") }
-    var amountSelection by remember { mutableStateOf(headers.getOrNull(1) ?: "") }
-    var descSelection by remember { mutableStateOf(headers.getOrNull(2) ?: "") }
+    fun guess(vararg keys: String, fallback: Int) =
+        headers.firstOrNull { h -> keys.any { h.contains(it, ignoreCase = true) } } ?: headers.getOrNull(fallback) ?: ""
+
+    var dateSelection by remember(headers) { mutableStateOf(guess("data", "date", fallback = 0)) }
+    var amountSelection by remember(headers) { mutableStateOf(guess("importo", "amount", "euro", fallback = 1)) }
+    var descSelection by remember(headers) { mutableStateOf(guess("dettagli", "descrizione", "description", "causale", fallback = 2)) }
+    val noCategory = "Nessuna (automatica)"
+    var catSelection by remember(headers) {
+        mutableStateOf(headers.firstOrNull { it.contains("categoria", ignoreCase = true) || it.contains("category", ignoreCase = true) } ?: noCategory)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Mappatura Colonne Banca") },
+        title = { Text("Colonne del file") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Associa i campi della tua banca ai nostri:")
-                Spacer(modifier = Modifier.padding(4.dp))
-                MappingDropdown(label = "Colonna Data", options = headers, selected = dateSelection) { dateSelection = it }
-                MappingDropdown(label = "Colonna Importo", options = headers, selected = amountSelection) { amountSelection = it }
-                MappingDropdown(label = "Colonna Descrizione", options = headers, selected = descSelection) { descSelection = it }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (headers.isEmpty()) {
+                    Text("Lettura del file in corso…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text("Indica quali colonne contengono data, importo e descrizione.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    MappingDropdown("Data", headers, dateSelection) { dateSelection = it }
+                    MappingDropdown("Importo", headers, amountSelection) { amountSelection = it }
+                    MappingDropdown("Descrizione", headers, descSelection) { descSelection = it }
+                    MappingDropdown("Categoria della banca (facoltativa)", listOf(noCategory) + headers, catSelection) { catSelection = it }
+                }
             }
         },
-        confirmButton = { Button(onClick = { onConfirm(dateSelection, amountSelection, descSelection) }) { Text("Importa Dati") } },
-        dismissButton = { Button(onClick = onDismiss) { Text("Annulla") } }
+        confirmButton = {
+            Button(onClick = { onConfirm(dateSelection, amountSelection, descSelection, catSelection.takeIf { it != noCategory }) }, enabled = headers.isNotEmpty()) { Text("Importa") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
     )
 }
 
 @Composable
-fun MappingDropdown(label: String, options: List<String>, selected: String, onSelectionChanged: (String) -> Unit) {
+private fun MappingDropdown(label: String, options: List<String>, selected: String, onSelectionChanged: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-
     Column {
         Text(label, style = MaterialTheme.typography.labelMedium)
-        Card(modifier = Modifier.fillMaxWidth().clickable { expanded = true }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(selected.ifEmpty { "Seleziona..." })
+        Spacer(Modifier.height(4.dp))
+        FlatCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+            Row(
+                Modifier.clickable { expanded = true }.padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(selected.ifEmpty { "Seleziona…" }, modifier = Modifier.weight(1f))
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

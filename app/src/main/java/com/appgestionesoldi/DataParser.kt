@@ -3,9 +3,6 @@ package com.appgestionesoldi.utils
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.util.Log
-import com.appgestionesoldi.Transaction
-import com.appgestionesoldi.data.database.Category
 import com.github.doyaaaaaken.kotlincsv.dsl.csvReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,9 +46,9 @@ fun parseDate(dateStr: String): LocalDate? {
     return null
 }
 
-suspend fun parseCsvData(context: Context, uri: Uri, dateCol: String, amountCol: String, descCol: String, categories: List<Category>): List<Transaction> {
+suspend fun parseCsvData(context: Context, uri: Uri, dateCol: String, amountCol: String, descCol: String, catCol: String?): List<ImportedRow> {
     return withContext(Dispatchers.IO) {
-        val list = mutableListOf<Transaction>()
+        val list = mutableListOf<ImportedRow>()
         try {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 val rows = csvReader().readAll(stream)
@@ -63,6 +60,7 @@ suspend fun parseCsvData(context: Context, uri: Uri, dateCol: String, amountCol:
                 val dateIdx = headers.indexOf(dateCol)
                 val amountIdx = headers.indexOf(amountCol)
                 val descIdx = headers.indexOf(descCol)
+                val catIdx = catCol?.let { headers.indexOf(it) } ?: -1
 
                 if (dateIdx == -1 || amountIdx == -1 || descIdx == -1) return@withContext emptyList()
 
@@ -77,9 +75,7 @@ suspend fun parseCsvData(context: Context, uri: Uri, dateCol: String, amountCol:
 
                     val amount = parseAmount(amountStr)
                     val desc = row[descIdx]
-
-                    val cat = categorize(desc, amount, categories)
-                    list.add(Transaction(date = date, amount = amount, description = desc, category = cat, parsedDate = parseDate(date)))
+                    list.add(ImportedRow(date, amount, desc, row.getOrNull(catIdx)))
                 }
             }
         } catch (e: Exception) {
@@ -116,13 +112,14 @@ fun findHeaderRowIndex(rows: List<List<String>>): Int {
     return 0
 }
 
-suspend fun parseExcelData(context: Context, uri: Uri, dateCol: String, amountCol: String, descCol: String, headers: List<String>, categories: List<Category>): List<Transaction> {
+suspend fun parseExcelData(context: Context, uri: Uri, dateCol: String, amountCol: String, descCol: String, catCol: String?, headers: List<String>): List<ImportedRow> {
     return withContext(Dispatchers.IO) {
-        val list = mutableListOf<Transaction>()
+        val list = mutableListOf<ImportedRow>()
         try {
             val dateIdx = headers.indexOf(dateCol)
             val amountIdx = headers.indexOf(amountCol)
             val descIdx = headers.indexOf(descCol)
+            val catIdx = catCol?.let { headers.indexOf(it) } ?: -1
 
             if (dateIdx == -1 || amountIdx == -1 || descIdx == -1) return@withContext emptyList()
 
@@ -158,11 +155,8 @@ suspend fun parseExcelData(context: Context, uri: Uri, dateCol: String, amountCo
                     val amount = parseAmount(amountStr)
                     val desc = row.getCell(descIdx)?.let { formatter.formatCellValue(it) } ?: ""
 
-                    val parsedD = parseDate(date)
-                    Log.d("CSV_MAP", "Importato: data_str='$date' -> parsed=$parsedD, amount=$amount, desc='$desc'")
-
-                    val cat = categorize(desc, amount, categories)
-                    list.add(Transaction(date = date, amount = amount, description = desc, category = cat, parsedDate = parsedD))
+                    val bankCat = if (catIdx >= 0) row.getCell(catIdx)?.let { formatter.formatCellValue(it) }?.trim() else null
+                    list.add(ImportedRow(date, amount, desc, bankCat))
                 }
                 workbook.close()
             }
@@ -170,27 +164,6 @@ suspend fun parseExcelData(context: Context, uri: Uri, dateCol: String, amountCo
             e.printStackTrace()
         }
         list
-    }
-}
-
-fun categorize(desc: String, amount: Double, categories: List<Category>): String {
-    if (amount > 0) return "Entrate"
-
-    val lowerDesc = desc.lowercase()
-    // First, check user-defined categories (excluding "Entrate")
-    for (category in categories) {
-        if (category.name != "Entrate" && lowerDesc.contains(category.name.lowercase())) {
-            return category.name
-        }
-    }
-
-    // Fallback to hardcoded keywords
-    return when {
-        lowerDesc.contains("ristorant") || lowerDesc.contains("pizza") || lowerDesc.contains("bar") || lowerDesc.contains("caff") -> "Ristoranti"
-        lowerDesc.contains("spesa") || lowerDesc.contains("supermercat") || lowerDesc.contains("affitto") || lowerDesc.contains("bollett") || lowerDesc.contains("luce") -> "Casa"
-        lowerDesc.contains("tren") || lowerDesc.contains("benzina") || lowerDesc.contains("taxi") || lowerDesc.contains("carburant") -> "Trasporti"
-        lowerDesc.contains("farmacia") || lowerDesc.contains("medico") || lowerDesc.contains("palestra") -> "Benessere"
-        else -> "Altre Uscite"
     }
 }
 

@@ -29,4 +29,10 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions WHERE parsedDate >= :startDate ORDER BY parsedDate ASC")
     fun getTransactionsFrom(startDate: LocalDate): Flow<List<Transaction>>
+
+    @Query("SELECT * FROM transactions")
+    suspend fun getAll(): List<Transaction>
+
+    @Update
+    suspend fun updateAll(transactions: List<Transaction>)
 }

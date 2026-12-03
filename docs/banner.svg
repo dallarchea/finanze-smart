@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="Finanze Smart — i tuoi soldi, fino al prossimo stipendio">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#141414"/>
+      <stop offset="1" stop-color="#0A0A0A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.85" cy="0.2" r="0.6">
+      <stop offset="0" stop-color="#FACC15" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#FACC15" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16A34A" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#16A34A" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="360" rx="28" fill="url(#bg)"/>
+  <rect width="1280" height="360" rx="28" fill="url(#glow)"/>
+  <rect x="0.5" y="0.5" width="1279" height="359" rx="27.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08"/>
+
+  <!-- marchio -->
+  <g transform="translate(88 92)">
+    <rect width="56" height="56" rx="16" fill="#FACC15"/>
+    <path d="M17 38 L25 28 L32 33 L41 19" fill="none" stroke="#0A0A0A" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="41" cy="19" r="3.5" fill="#0A0A0A"/>
+  </g>
+
+  <g font-family="Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <text x="88" y="208" fill="#FAFAFA" font-size="64" font-weight="700" letter-spacing="-1.5">Finanze Smart</text>
+    <text x="90" y="254" fill="#A3A3A3" font-size="24">I tuoi soldi, fino al prossimo stipendio.</text>
+    <text x="90" y="300" fill="#FACC15" font-size="16" font-weight="600" letter-spacing="2.5">ANDROID · KOTLIN · JETPACK COMPOSE · DATI SOLO SUL TELEFONO</text>
+  </g>
+
+  <!-- carta "fino allo stipendio" -->
+  <g transform="translate(830 70)">
+    <rect width="362" height="220" rx="22" fill="#1A1A1A" stroke="#FFFFFF" stroke-opacity="0.08"/>
+    <g font-family="Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+      <text x="26" y="44" fill="#A3A3A3" font-size="15">Fino allo stipendio · 12 giorni</text>
+      <text x="26" y="88" fill="#FAFAFA" font-size="36" font-weight="700" letter-spacing="-0.5">38,40 €</text>
+      <text x="166" y="88" fill="#16A34A" font-size="18" font-weight="600">al giorno</text>
+    </g>
+    <path d="M26 190 L70 168 L112 176 L156 150 L200 158 L244 128 L288 136 L336 108 L336 196 L26 196 Z" fill="url(#area)"/>
+    <path d="M26 190 L70 168 L112 176 L156 150 L200 158 L244 128 L288 136 L336 108" fill="none" stroke="#16A34A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="336" cy="108" r="5" fill="#FACC15"/>
+  </g>
+</svg>

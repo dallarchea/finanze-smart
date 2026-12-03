@@ -1,6 +1,7 @@
 <resources>
     <style name="Theme.AppGestioneSoldi" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="colorPrimary">@color/brand_green</item>
+        <item name="colorSecondary">@color/brand_yellow</item>
     </style>
 </resources>

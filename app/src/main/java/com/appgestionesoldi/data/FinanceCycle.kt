@@ -1,30 +1,31 @@
 package com.appgestionesoldi.data
 
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 data class FinanceCycle(
     val salaryDay: Int,
-    val monthlyBudget: Double
+    val monthlyBudget: Double = 0.0
 ) {
-    fun getPeriodStart(offsetMonths: Int = 0): LocalDate {
-        val today = LocalDate.now().plusMonths(offsetMonths.toLong())
-        return if (today.dayOfMonth >= salaryDay) {
-            LocalDate.of(today.year, today.month, salaryDay)
-        } else {
-            val previousMonth = today.minusMonths(1)
-            LocalDate.of(previousMonth.year, previousMonth.month, salaryDay)
-        }
+    /** Giorno di accredito effettivo nel mese dato (es. 31 → 28/29 a febbraio). */
+    private fun dayIn(month: YearMonth): LocalDate =
+        month.atDay(salaryDay.coerceIn(1, month.lengthOfMonth()))
+
+    fun getPeriodStart(offsetMonths: Int = 0, today: LocalDate = LocalDate.now()): LocalDate {
+        val thisMonth = YearMonth.from(today)
+        val currentStart = if (!today.isBefore(dayIn(thisMonth))) dayIn(thisMonth) else dayIn(thisMonth.minusMonths(1))
+        return dayIn(YearMonth.from(currentStart).plusMonths(offsetMonths.toLong()))
     }
 
-    fun getPeriodEnd(offsetMonths: Int = 0): LocalDate {
-        return getPeriodStart(offsetMonths).plusMonths(1).minusDays(1)
-    }
+    fun getPeriodEnd(offsetMonths: Int = 0, today: LocalDate = LocalDate.now()): LocalDate =
+        getPeriodStart(offsetMonths + 1, today).minusDays(1)
 
     fun currentPeriodLabel(offsetMonths: Int = 0): String {
         val start = getPeriodStart(offsetMonths)
         val end = getPeriodEnd(offsetMonths)
-        val formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-        return "${start.format(formatter)} - ${end.format(formatter)}"
+        val formatter = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
+        return "${start.format(formatter)} – ${end.format(formatter)}"
     }
 }

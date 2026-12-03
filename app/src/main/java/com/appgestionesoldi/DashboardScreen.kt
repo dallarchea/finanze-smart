@@ -60,6 +60,10 @@ import com.appgestionesoldi.ui.formatEuro
 import com.appgestionesoldi.ui.formatSignedEuro
 import com.appgestionesoldi.ui.theme.AppTheme
 import com.appgestionesoldi.utils.Categories
+import com.appgestionesoldi.payments.PaymentTipCard
+import com.appgestionesoldi.payments.PendingPaymentCard
+import com.appgestionesoldi.payments.rememberOpenPaymentDetectionSettings
+import com.appgestionesoldi.payments.rememberPaymentDetectionEnabled
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -77,6 +81,10 @@ fun DashboardScreen(
 ) {
     val allCategories by viewModel.allCategories.collectAsState(initial = emptyList())
     var openCategory by remember { mutableStateOf<String?>(null) }
+    val pending by viewModel.pendingPayments.collectAsState(initial = emptyList())
+    val settings by viewModel.settings.collectAsState()
+    val detectionEnabled = rememberPaymentDetectionEnabled()
+    val openDetectionSettings = rememberOpenPaymentDetectionSettings()
 
     // Risparmi e giroconti spostano soldi tra i tuoi conti: non contano come entrate o spese
     val counted = currentPeriodTransactions.filter { !Categories.isExcluded(it.category) }
@@ -98,6 +106,20 @@ fun DashboardScreen(
                 onNext = { viewModel.changePeriod(1) },
                 onReset = { viewModel.resetPeriod() }
             )
+        }
+
+        if (pending.isNotEmpty()) {
+            item { SectionHeader("Da confermare (${pending.size})") }
+            items(pending, key = { "pending-${it.id}" }) { p ->
+                PendingPaymentCard(
+                    payment = p,
+                    categories = allCategories,
+                    onConfirm = { cat -> viewModel.confirmPending(p, cat) },
+                    onDismiss = { viewModel.dismissPending(p) }
+                )
+            }
+        } else if (!detectionEnabled && !settings.paymentTipDismissed) {
+            item { PaymentTipCard(onEnable = openDetectionSettings, onDismiss = viewModel::dismissPaymentTip) }
         }
 
         item { BalanceHero(income = income, expenses = expenses, saved = saved) }

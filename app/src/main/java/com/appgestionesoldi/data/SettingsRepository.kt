@@ -1,6 +1,7 @@
 package com.appgestionesoldi.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -14,22 +15,26 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 data class AppSettings(
     val salaryDay: Int = 27,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val paymentTipDismissed: Boolean = false,
 )
 
 interface SettingsStore {
     val settings: Flow<AppSettings>
     suspend fun setSalaryDay(day: Int)
     suspend fun setThemeMode(mode: ThemeMode)
+    suspend fun dismissPaymentTip()
 }
 
 class SettingsRepository(private val context: Context) : SettingsStore {
     private val salaryDayKey = intPreferencesKey("salary_day")
     private val themeModeKey = stringPreferencesKey("theme_mode")
+    private val paymentTipKey = booleanPreferencesKey("payment_tip_dismissed")
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
             salaryDay = prefs[salaryDayKey] ?: 27,
             themeMode = prefs[themeModeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
+            paymentTipDismissed = prefs[paymentTipKey] ?: false,
         )
     }
 
@@ -39,5 +44,9 @@ class SettingsRepository(private val context: Context) : SettingsStore {
 
     override suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[themeModeKey] = mode.name }
+    }
+
+    override suspend fun dismissPaymentTip() {
+        context.dataStore.edit { it[paymentTipKey] = true }
     }
 }

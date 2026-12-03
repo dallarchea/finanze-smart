@@ -1,4 +1,10 @@
 <resources>
     <string name="app_name">Finanze Smart</string>
     <string name="dashboard_title">Dashboard</string>
+    <string name="widget_balance_label">Disponibile</string>
+    <string name="widget_balance_description">Quanto ti resta nel ciclo attuale</string>
+    <string name="widget_summary_label">Riepilogo</string>
+    <string name="widget_summary_description">Disponibile, entrate, uscite e aggiunta rapida</string>
+    <string name="widget_detail_label">Panoramica</string>
+    <string name="widget_detail_description">Riepilogo, categorie principali e ultimi movimenti</string>
 </resources>

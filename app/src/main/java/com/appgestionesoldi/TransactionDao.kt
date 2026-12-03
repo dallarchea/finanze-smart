@@ -29,4 +29,20 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions WHERE parsedDate >= :startDate ORDER BY parsedDate ASC")
     fun getTransactionsFrom(startDate: LocalDate): Flow<List<Transaction>>
+
+    @Query("SELECT * FROM transactions")
+    suspend fun getAll(): List<Transaction>
+
+    /** Emette a ogni modifica della tabella: usato per aggiornare i widget. */
+    @Query("SELECT * FROM transactions")
+    fun observeAll(): Flow<List<Transaction>>
+
+    @Update
+    suspend fun updateAll(transactions: List<Transaction>)
+
+    @Insert
+    suspend fun insert(transaction: Transaction): Long
+
+    @Query("SELECT * FROM transactions WHERE source = :source AND parsedDate >= :from AND parsedDate <= :to")
+    suspend fun getBySourceBetween(source: String, from: LocalDate, to: LocalDate): List<Transaction>
 }

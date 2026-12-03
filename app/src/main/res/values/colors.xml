@@ -1,8 +1,6 @@
 <resources>
-    <color name="seed">#4F46E5</color>
-    <color name="md_theme_light_primary">#4F46E5</color>
-    <color name="md_theme_light_onPrimary">#FFFFFF</color>
-    <color name="md_theme_light_primaryContainer">#E0E7FF</color>
-    <color name="md_theme_light_onPrimaryContainer">#1E1B4B</color>
-    <color name="md_theme_light_surface">#FAFAFF</color>
+    <color name="brand_green">#16A34A</color>
+    <color name="brand_yellow">#FACC15</color>
+    <color name="brand_ink">#0A0A0A</color>
+    <color name="window_background">#FFFFFF</color>
 </resources>

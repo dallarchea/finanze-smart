@@ -2,6 +2,7 @@ package com.appgestionesoldi
 
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -18,10 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -75,6 +78,7 @@ import com.appgestionesoldi.ui.dialogs.CsvMappingDialog
 import com.appgestionesoldi.ui.dialogs.SettingsScreen
 import com.appgestionesoldi.ui.screens.AnalysisScreen
 import com.appgestionesoldi.ui.screens.DashboardScreen
+import com.appgestionesoldi.ui.screens.GoalsScreen
 import com.appgestionesoldi.ui.screens.SpeseScreen
 import com.appgestionesoldi.ui.theme.AppGestioneSoldiTheme
 import com.appgestionesoldi.ui.theme.ThemeMode
@@ -85,9 +89,12 @@ import com.appgestionesoldi.utils.parseExcelData
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    /** Richiesta dal widget di aprire subito il modulo "nuovo movimento". */
+    private val openAddForm = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleIntent(intent)
         enableEdgeToEdge()
         setContent {
             val viewModel: FinanceViewModel = viewModel(factory = FinanceViewModelFactory(applicationContext))
@@ -105,9 +112,22 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             AppGestioneSoldiTheme(themeMode = settings.themeMode) {
-                FinanceApp(viewModel)
+                FinanceApp(viewModel, openAddForm = openAddForm.value, onAddFormOpened = { openAddForm.value = false })
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ACTION_ADD_MOVEMENT) openAddForm.value = true
+    }
+
+    companion object {
+        const val ACTION_ADD_MOVEMENT = "com.appgestionesoldi.action.ADD_MOVEMENT"
     }
 }
 
@@ -124,14 +144,15 @@ class FinanceViewModelFactory(private val context: android.content.Context) : Vi
 private enum class Tab(val route: String, val label: String, val title: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     HOME("dashboard", "Home", "Panoramica", Icons.Outlined.Home, Icons.Filled.Home),
     MOVEMENTS("spese", "Movimenti", "Movimenti", Icons.Outlined.ReceiptLong, Icons.Filled.ReceiptLong),
-    ANALYSIS("analisi", "Analisi", "Analisi", Icons.Outlined.Insights, Icons.Filled.Insights),
+    GOALS("obiettivi", "Obiettivi", "Obiettivi", Icons.Outlined.Flag, Icons.Filled.Flag),
+    ANALYSIS("analisi", "Statistiche", "Statistiche", Icons.Outlined.Insights, Icons.Filled.Insights),
 }
 
 private const val SETTINGS_ROUTE = "impostazioni"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FinanceApp(viewModel: FinanceViewModel) {
+fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddFormOpened: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -143,12 +164,21 @@ fun FinanceApp(viewModel: FinanceViewModel) {
     val periodOffset by viewModel.periodOffset.collectAsState()
     val currentPeriodTransactions by viewModel.currentPeriodTransactions.collectAsState(initial = emptyList())
     val allCategories by viewModel.allCategories.collectAsState(initial = emptyList())
+    val budgetSuggestions by viewModel.budgetSuggestions.collectAsState(initial = emptyList())
 
     var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
     var csvHeaders by remember { mutableStateOf<List<String>>(emptyList()) }
     var showAddChooser by remember { mutableStateOf(false) }
     var showAddForm by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openAddForm) {
+        if (openAddForm) {
+            showAddChooser = false
+            showAddForm = true
+            onAddFormOpened()
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -250,6 +280,7 @@ fun FinanceApp(viewModel: FinanceViewModel) {
                 composable(Tab.MOVEMENTS.route) {
                     SpeseScreen(viewModel, currentPeriodTransactions, cycle.currentPeriodLabel(periodOffset))
                 }
+                composable(Tab.GOALS.route) { GoalsScreen(viewModel) }
                 composable(Tab.ANALYSIS.route) { AnalysisScreen(viewModel) }
                 composable(SETTINGS_ROUTE) {
                     SettingsScreen(
@@ -262,6 +293,8 @@ fun FinanceApp(viewModel: FinanceViewModel) {
                         onAddCategory = viewModel::addCategory,
                         onDeleteCategory = viewModel::deleteCategory,
                         onUpdateCategoryBudget = viewModel::updateCategoryBudget,
+                        budgetSuggestions = budgetSuggestions,
+                        onApplyBudgets = viewModel::applyBudgets,
                     )
                 }
             }

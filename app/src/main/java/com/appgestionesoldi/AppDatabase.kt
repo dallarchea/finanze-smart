@@ -10,13 +10,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.appgestionesoldi.utils.Categories
 
-@Database(entities = [Transaction::class, Category::class, CategoryRule::class, PendingPayment::class], version = 5, exportSchema = false)
+@Database(entities = [Transaction::class, Category::class, CategoryRule::class, PendingPayment::class, SavingsGoal::class], version = 6, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun categoryDao(): CategoryDao
     abstract fun categoryRuleDao(): CategoryRuleDao
     abstract fun pendingPaymentDao(): PendingPaymentDao
+    abstract fun savingsGoalDao(): SavingsGoalDao
 
     companion object {
         @Volatile
@@ -30,7 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "finance_database"
                 )
                 .addCallback(AppDatabaseCallback())
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
                 INSTANCE = instance
                 instance
@@ -58,8 +59,14 @@ abstract class AppDatabase : RoomDatabase() {
 
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `source` TEXT NOT NULL DEFAULT import")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'import'")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `pending_payments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `amount` REAL NOT NULL, `merchant` TEXT NOT NULL, `suggestedCategory` TEXT NOT NULL, `sourceApp` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)")
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `savings_goals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `target` REAL NOT NULL, `saved` REAL NOT NULL, `dueDate` TEXT, `repeatsYearly` INTEGER NOT NULL, `createdAt` TEXT NOT NULL)")
             }
         }
 

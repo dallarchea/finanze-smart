@@ -92,6 +92,8 @@ fun SettingsScreen(
     onUpdateCategoryBudget: (Category, Double) -> Unit,
     budgetSuggestions: List<BudgetSuggestion> = emptyList(),
     onApplyBudgets: (List<BudgetSuggestion>) -> Unit = {},
+    onExport: (android.net.Uri) -> Unit = {},
+    onRestoreBackup: (org.json.JSONObject, com.appgestionesoldi.data.BackupSummary) -> Unit = { _, _ -> },
 ) {
     var showSuggestions by remember { mutableStateOf(false) }
     var salaryText by remember(salaryDay) { mutableStateOf(salaryDay.toString()) }
@@ -180,6 +182,7 @@ fun SettingsScreen(
         }
 
         item { SectionHeader("Dati") }
+        item(key = "backup") { BackupSettings(onExport, onRestoreBackup) }
         item {
             OutlinedButton(
                 onClick = onDeleteAll,

@@ -31,6 +31,8 @@ import com.appgestionesoldi.utils.BudgetSuggestion
 import com.appgestionesoldi.utils.GoalPlan
 import com.appgestionesoldi.utils.GoalPlanner
 import com.appgestionesoldi.utils.PlanSummary
+import com.appgestionesoldi.utils.UpcomingForecast
+import com.appgestionesoldi.utils.UpcomingPlanner
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -78,6 +80,13 @@ class FinanceViewModel(
     val financialReport: Flow<FinancialReport> = cycle.flatMapLatest { currentCycle ->
         db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-11))
             .map { FinancialAnalysis.analyze(it, currentCycle) }
+    }.flowOn(Dispatchers.Default)
+
+    /** Uscite attese fino al prossimo stipendio e quanto resta da spendere. */
+    val upcoming: Flow<UpcomingForecast> = cycle.flatMapLatest { c ->
+        combine(db.transactionDao().getTransactionsFrom(c.getPeriodStart(-6)), db.savingsGoalDao().observeAll()) { t, g ->
+            UpcomingPlanner.forecast(t, c, g)
+        }
     }.flowOn(Dispatchers.Default)
 
     /** Pagamenti rilevati dalle notifiche in attesa di conferma. */
@@ -148,6 +157,28 @@ class FinanceViewModel(
                 db.savingsGoalDao().delete(goal)
                 _messages.emit("${goal.name} pagata")
             }
+        }
+    }
+
+    fun exportBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            _messages.emit(
+                runCatching { com.appgestionesoldi.data.Backup.export(appContext, uri) }.fold(
+                    { "Backup salvato: ${it.transactions} movimenti, ${it.categories} categorie, ${it.goals} obiettivi" },
+                    { "Backup non riuscito: ${it.message}" }
+                )
+            )
+        }
+    }
+
+    fun restoreBackup(root: org.json.JSONObject, summary: com.appgestionesoldi.data.BackupSummary) {
+        viewModelScope.launch {
+            _messages.emit(
+                runCatching { com.appgestionesoldi.data.Backup.restore(appContext, root) }.fold(
+                    { "Ripristinati ${summary.transactions} movimenti e ${summary.goals} obiettivi" },
+                    { "Ripristino non riuscito: ${it.message}" }
+                )
+            )
         }
     }
 

@@ -116,7 +116,7 @@ fun GoalsScreen(viewModel: FinanceViewModel) {
             }
         }
         items(goals, key = { it.goal.id }) { p ->
-            GoalCard(p, onDeposit = { depositFor = p }, onEdit = { editing = p.goal }, onDelete = { deleting = p.goal }, onPaid = {})
+            GoalCard(p, onDeposit = { depositFor = p }, onEdit = { editing = p.goal }, onPaid = {})
         }
 
         item {
@@ -140,14 +140,15 @@ fun GoalsScreen(viewModel: FinanceViewModel) {
         }
         items(planned, key = { it.goal.id }) { p ->
             GoalCard(
-                p, onDeposit = { depositFor = p }, onEdit = { editing = p.goal }, onDelete = { deleting = p.goal },
+                p, onDeposit = { depositFor = p }, onEdit = { editing = p.goal },
                 onPaid = { viewModel.markPlannedPaid(p.goal) }
             )
         }
     }
 
     editing?.let { g ->
-        GoalEditor(g, onDismiss = { editing = null }, onSave = { viewModel.saveGoal(it); editing = null })
+        GoalEditor(g, onDismiss = { editing = null }, onSave = { viewModel.saveGoal(it); editing = null },
+            onDelete = { deleting = g; editing = null })
     }
     depositFor?.let { p ->
         DepositDialog(p, onDismiss = { depositFor = null }, onConfirm = { viewModel.addToGoal(p.goal, it); depositFor = null })
@@ -168,7 +169,7 @@ private fun SummaryCard(summary: PlanSummary?, empty: Boolean) {
     FlatCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondary) {
         Column(Modifier.padding(24.dp)) {
             Text("Da mettere da parte ogni mese", style = MaterialTheme.typography.labelLarge, color = Ink.copy(alpha = 0.7f))
-            Text(euro(summary?.totalMonthly ?: 0.0), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
+            Text(if (empty) "Pianifica i risparmi" else euro(summary?.totalMonthly ?: 0.0), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
             Spacer(Modifier.height(8.dp))
             Text(
                 if (empty) "Crea un obiettivo o una spesa prevista: l'app calcola la quota mensile e la confronta con quanto ti resta davvero a fine mese."
@@ -188,7 +189,8 @@ private fun SummaryCard(summary: PlanSummary?, empty: Boolean) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "${(ratio * 100).roundToInt()}% del margine medio di ${euro(s.averageMargin.coerceAtLeast(0.0))}",
+                    if (ratio > 1f) "Le quote sono ${"%.1f".format(Locale.ITALIAN, ratio)} volte il margine medio di ${euro(s.averageMargin.coerceAtLeast(0.0))}"
+                    else "${(ratio * 100).roundToInt()}% del margine medio di ${euro(s.averageMargin)}",
                     style = MaterialTheme.typography.labelSmall, color = Ink.copy(alpha = 0.6f)
                 )
             }
@@ -220,7 +222,7 @@ private fun Templates(intro: String, templates: List<GoalTemplate>, onPick: (Sav
 }
 
 @Composable
-private fun GoalCard(p: GoalPlan, onDeposit: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onPaid: () -> Unit) {
+private fun GoalCard(p: GoalPlan, onDeposit: () -> Unit, onEdit: () -> Unit, onPaid: () -> Unit) {
     val finance = AppTheme.finance
     val g = p.goal
     val accent = when (p.status) {
@@ -229,7 +231,8 @@ private fun GoalCard(p: GoalPlan, onDeposit: () -> Unit, onEdit: () -> Unit, onD
         GoalStatus.OVERDUE -> finance.expense
         GoalStatus.NO_DEADLINE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    FlatCard(Modifier.fillMaxWidth()) {
+    // tutta la card apre la modifica (ed elimina, dentro l'editor): meno icone, niente eliminazioni per sbaglio
+    FlatCard(Modifier.fillMaxWidth(), onClick = onEdit) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -237,8 +240,7 @@ private fun GoalCard(p: GoalPlan, onDeposit: () -> Unit, onEdit: () -> Unit, onD
                     val due = g.dueDate?.let { "entro ${it.format(dateFormat)}" + if (g.repeatsYearly) " · ogni anno" else "" } ?: "senza scadenza"
                     Text(due, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Modifica ${g.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "Elimina ${g.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Icon(Icons.Default.Edit, "Modifica ${g.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp))
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
@@ -254,7 +256,7 @@ private fun GoalCard(p: GoalPlan, onDeposit: () -> Unit, onEdit: () -> Unit, onD
                 progress = { p.progress },
                 modifier = Modifier.fillMaxWidth().height(8.dp),
                 color = accent,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
                 drawStopIndicator = {}
             )
             Spacer(Modifier.height(8.dp))
@@ -316,7 +318,7 @@ private fun DepositDialog(p: GoalPlan, onDismiss: () -> Unit, onConfirm: (Double
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GoalEditor(initial: SavingsGoal, onDismiss: () -> Unit, onSave: (SavingsGoal) -> Unit) {
+private fun GoalEditor(initial: SavingsGoal, onDismiss: () -> Unit, onSave: (SavingsGoal) -> Unit, onDelete: () -> Unit) {
     fun fmt(v: Double) = if (v > 0) v.toBigDecimal().stripTrailingZeros().toPlainString() else ""
     var name by remember { mutableStateOf(initial.name) }
     var type by remember { mutableStateOf(initial.type) }
@@ -403,7 +405,12 @@ private fun GoalEditor(initial: SavingsGoal, onDismiss: () -> Unit, onSave: (Sav
                 )
             }) { Text("Salva") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
+        dismissButton = {
+            Row {
+                if (initial.id != 0) TextButton(onClick = onDelete) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { Text("Annulla") }
+            }
+        }
     )
 
     if (pickDate) {

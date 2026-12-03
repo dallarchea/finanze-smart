@@ -13,6 +13,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -113,7 +115,7 @@ class FinanceViewModelFactory(private val context: android.content.Context) : Vi
     override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
         if (modelClass.isAssignableFrom(FinanceViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return FinanceViewModel(AppDatabase.getDatabase(context), SettingsRepository(context)) as T
+            return FinanceViewModel(AppDatabase.getDatabase(context), SettingsRepository(context), context.applicationContext) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }
@@ -221,8 +223,14 @@ fun FinanceApp(viewModel: FinanceViewModel) {
             }
         }
     ) { padding ->
-        Box(modifier = Modifier.padding(padding)) {
-            NavHost(navController = navController, startDestination = Tab.HOME.route) {
+        // Su schermi larghi (orizzontale, tablet) il contenuto resta centrato e leggibile,
+        // lasciando libero il lato destro per il pulsante +
+        Box(modifier = Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            NavHost(
+                navController = navController,
+                startDestination = Tab.HOME.route,
+                modifier = Modifier.widthIn(max = 600.dp)
+            ) {
                 composable(Tab.HOME.route) {
                     DashboardScreen(
                         viewModel = viewModel,

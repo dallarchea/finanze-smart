@@ -55,6 +55,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.appgestionesoldi.data.database.Category
+import com.appgestionesoldi.payments.PaymentDetectionSettings
+import com.appgestionesoldi.payments.rememberOpenPaymentDetectionSettings
+import com.appgestionesoldi.payments.rememberPaymentDetectionEnabled
 import com.appgestionesoldi.ui.components.CategoryAvatar
 import com.appgestionesoldi.ui.components.FlatCard
 import com.appgestionesoldi.ui.components.SectionHeader
@@ -91,6 +94,14 @@ fun SettingsScreen(
     ) {
         item { SectionHeader("Aspetto") }
         item { ThemeSelector(themeMode, onThemeModeChange) }
+
+        item { SectionHeader("Pagamenti automatici") }
+        item {
+            PaymentDetectionSettings(
+                enabled = rememberPaymentDetectionEnabled(),
+                onOpenSettings = rememberOpenPaymentDetectionSettings()
+            )
+        }
 
         item { SectionHeader("Ciclo finanziario") }
         item {

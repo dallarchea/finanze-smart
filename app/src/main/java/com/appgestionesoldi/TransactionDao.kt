@@ -35,4 +35,10 @@ interface TransactionDao {
 
     @Update
     suspend fun updateAll(transactions: List<Transaction>)
+
+    @Insert
+    suspend fun insert(transaction: Transaction): Long
+
+    @Query("SELECT * FROM transactions WHERE source = :source AND parsedDate >= :from AND parsedDate <= :to")
+    suspend fun getBySourceBetween(source: String, from: LocalDate, to: LocalDate): List<Transaction>
 }

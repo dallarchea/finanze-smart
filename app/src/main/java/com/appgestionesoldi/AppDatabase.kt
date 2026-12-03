@@ -10,12 +10,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.appgestionesoldi.utils.Categories
 
-@Database(entities = [Transaction::class, Category::class, CategoryRule::class], version = 4, exportSchema = false)
+@Database(entities = [Transaction::class, Category::class, CategoryRule::class, PendingPayment::class], version = 5, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun categoryDao(): CategoryDao
     abstract fun categoryRuleDao(): CategoryRuleDao
+    abstract fun pendingPaymentDao(): PendingPaymentDao
 
     companion object {
         @Volatile
@@ -29,7 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "finance_database"
                 )
                 .addCallback(AppDatabaseCallback())
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
                 INSTANCE = instance
                 instance
@@ -52,6 +53,13 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `category_rules` (`merchantKey` TEXT NOT NULL, `category` TEXT NOT NULL, PRIMARY KEY(`merchantKey`))")
                 insertMissingDefaults(db)
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `source` TEXT NOT NULL DEFAULT import")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `pending_payments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `amount` REAL NOT NULL, `merchant` TEXT NOT NULL, `suggestedCategory` TEXT NOT NULL, `sourceApp` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)")
             }
         }
 

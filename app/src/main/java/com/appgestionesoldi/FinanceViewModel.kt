@@ -8,6 +8,8 @@ import com.appgestionesoldi.data.SettingsStore
 import com.appgestionesoldi.data.database.AppDatabase
 import com.appgestionesoldi.data.database.Category
 import com.appgestionesoldi.data.database.CategoryRule
+import com.appgestionesoldi.data.database.PendingPayment
+import com.appgestionesoldi.payments.PaymentInbox
 import com.appgestionesoldi.utils.Categories
 import com.appgestionesoldi.utils.Categorizer
 import com.appgestionesoldi.utils.ImportedRow
@@ -34,6 +36,7 @@ import java.util.Locale
 class FinanceViewModel(
     private val db: AppDatabase,
     private val settingsStore: SettingsStore,
+    private val appContext: android.content.Context,
 ) : ViewModel() {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** Messaggi brevi da mostrare in uno snackbar. */
@@ -75,6 +78,24 @@ class FinanceViewModel(
         }
     }
 
+    /** Pagamenti rilevati dalle notifiche in attesa di conferma. */
+    val pendingPayments: Flow<List<PendingPayment>> = db.pendingPaymentDao().observeAll()
+
+    fun confirmPending(payment: PendingPayment, category: String) {
+        viewModelScope.launch {
+            PaymentInbox.confirm(appContext, payment.id, category)
+            _messages.emit("Registrato: ${payment.merchant}")
+        }
+    }
+
+    fun dismissPending(payment: PendingPayment) {
+        viewModelScope.launch { PaymentInbox.dismiss(appContext, payment.id) }
+    }
+
+    fun dismissPaymentTip() {
+        viewModelScope.launch { settingsStore.dismissPaymentTip() }
+    }
+
     fun changePeriod(delta: Int) {
         _periodOffset.value += delta
     }
@@ -105,7 +126,11 @@ class FinanceViewModel(
             val categoryNames = db.categoryDao().getAllOnce().map { it.name }
             // Conteggio per chiave: due movimenti identici nello stesso file sono legittimi,
             // ma reimportando lo stesso file non vanno duplicati.
-            val existing = db.transactionDao().getAll()
+            val all = db.transactionDao().getAll()
+            // Pagamenti già registrati dal wallet: la riga della banca li conferma, non li duplica
+            val walletUnmatched = all.filter { it.source == Transaction.SOURCE_WALLET && it.parsedDate != null }.toMutableList()
+            val confirmedByBank = mutableListOf<Transaction>()
+            val existing = all
                 .groupingBy { dedupKey(it.parsedDate, it.amount, it.description) }
                 .eachCount().toMutableMap()
 
@@ -117,6 +142,18 @@ class FinanceViewModel(
                     existing[key] = already - 1
                     return@mapNotNull null
                 }
+                if (parsed != null && r.amount < 0) {
+                    // la banca contabilizza la spesa fino a qualche giorno dopo il pagamento
+                    val match = walletUnmatched.firstOrNull {
+                        kotlin.math.abs(it.amount - r.amount) < 0.005 &&
+                            !parsed.isBefore(it.parsedDate) && !parsed.isAfter(it.parsedDate!!.plusDays(4))
+                    }
+                    if (match != null) {
+                        walletUnmatched.remove(match)
+                        confirmedByBank += match.copy(source = Transaction.SOURCE_IMPORT)
+                        return@mapNotNull null
+                    }
+                }
                 Transaction(
                     date = r.date,
                     amount = r.amount,
@@ -127,11 +164,13 @@ class FinanceViewModel(
             }
             ensureCategories(fresh.map { it.category }.toSet() - categoryNames.toSet())
             db.transactionDao().insertAll(fresh)
+            db.transactionDao().updateAll(confirmedByBank)
 
             val skipped = rows.size - fresh.size
             _messages.emit(
                 when {
-                    fresh.isEmpty() -> "Tutti i movimenti erano già stati importati"
+                    fresh.isEmpty() && confirmedByBank.isEmpty() -> "Tutti i movimenti erano già stati importati"
+                    confirmedByBank.isNotEmpty() -> "Importati ${fresh.size} movimenti · ${confirmedByBank.size} pagamenti wallet confermati"
                     skipped > 0 -> "Importati ${fresh.size} movimenti · $skipped già presenti"
                     else -> "Importati ${fresh.size} movimenti"
                 }
@@ -155,7 +194,8 @@ class FinanceViewModel(
                         amount = amount,
                         description = description.trim(),
                         category = category,
-                        parsedDate = date
+                        parsedDate = date,
+                        source = Transaction.SOURCE_MANUAL
                     )
                 )
             )

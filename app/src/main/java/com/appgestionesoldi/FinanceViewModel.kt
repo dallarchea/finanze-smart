@@ -221,6 +221,10 @@ class FinanceViewModel(
         viewModelScope.launch { settingsStore.setSalaryDay(day) }
     }
 
+    fun setAppLock(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setAppLock(enabled) }
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }

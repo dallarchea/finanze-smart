@@ -94,6 +94,8 @@ fun SettingsScreen(
     onApplyBudgets: (List<BudgetSuggestion>) -> Unit = {},
     onExport: (android.net.Uri) -> Unit = {},
     onRestoreBackup: (org.json.JSONObject, com.appgestionesoldi.data.BackupSummary) -> Unit = { _, _ -> },
+    appLock: Boolean = false,
+    onAppLockChange: (Boolean) -> Unit = {},
 ) {
     var showSuggestions by remember { mutableStateOf(false) }
     var salaryText by remember(salaryDay) { mutableStateOf(salaryDay.toString()) }
@@ -106,6 +108,9 @@ fun SettingsScreen(
     ) {
         item { SectionHeader("Aspetto") }
         item { ThemeSelector(themeMode, onThemeModeChange) }
+
+        item { SectionHeader("Sicurezza") }
+        item { com.appgestionesoldi.security.AppLockSettings(appLock, onAppLockChange) }
 
         item { SectionHeader("Pagamenti automatici") }
         item {

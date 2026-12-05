@@ -223,7 +223,7 @@ object FinancialAnalysis {
             if (avgIncome > 0) {
                 add(FinancialRatio("Rate sul reddito", monthly(setOf("Rate e prestiti")) / avgIncome, 0.30, false, "Peso di mutui e finanziamenti. Le banche considerano sostenibile fino al 30–35%."))
                 add(FinancialRatio("Casa sul reddito", monthly(HOUSING_CATEGORIES) / avgIncome, 0.35, false, "Affitto, casa e bollette insieme. Sopra il 35% il bilancio diventa rigido."))
-                add(FinancialRatio("Costi fissi sul reddito", fixedMonthly / avgIncome, 0.50, false, "Spese che tornano ogni mese. Più sono basse, più margine hai per imprevisti."))
+                add(FinancialRatio("Costi fissi sulle entrate", fixedMonthly / avgIncome, 0.50, false, "Spese che tornano ogni mese. Più sono basse, più margine hai per imprevisti."))
                 add(FinancialRatio("Spese voluttuarie sul reddito", monthly(DISCRETIONARY_CATEGORIES) / avgIncome, 0.30, false, "Ristoranti, shopping, svago e abbonamenti: la leva più rapida per risparmiare."))
             }
         }
@@ -493,13 +493,7 @@ object FinancialAnalysis {
             score >= 45 -> "Da tenere d'occhio"
             else -> "Bilancio in tensione"
         }
-        val months = if (r.monthsAnalyzed == 1) "nell'ultimo mese" else "negli ultimi ${r.monthsAnalyzed} mesi"
-        val net = r.avgIncome - r.avgExpenses
         val summary = buildString {
-            append("${months.replaceFirstChar { it.uppercase() }} sono entrati in media ${euro(r.avgIncome)} e usciti ${euro(r.avgExpenses)} al mese: ")
-            append(if (net >= 0) "ti restano ${euro(net)}" else "mancano ${euro(-net)}")
-            sr?.let { append(" (risparmio ${pct(it)})") }
-            append(". ")
             if (r.fixedMonthly > 0 && r.avgExpenses > 0) append("I costi fissi sono il ${pct(r.fixedMonthly / r.avgExpenses)} delle uscite. ")
             r.expenseTrend?.let {
                 when {

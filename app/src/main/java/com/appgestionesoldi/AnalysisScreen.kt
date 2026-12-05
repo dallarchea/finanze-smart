@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.appgestionesoldi.utils.TrendScale
 import com.appgestionesoldi.FinanceViewModel
 import com.appgestionesoldi.ui.components.CategoryAvatar
 import com.appgestionesoldi.ui.components.EmptyState
@@ -119,8 +121,9 @@ private enum class StatsTab(val label: String) { CURRENT("Questo ciclo"), HISTOR
 
 @Composable
 private fun HistoryTab(r: FinancialReport, priceChanges: List<com.appgestionesoldi.utils.PriceChange>) {
-    var months by remember { mutableStateOf(6) }
-    var showAllTips by remember { mutableStateOf(false) }
+    var months by rememberSaveable { mutableStateOf(6) }
+    var showAllTips by rememberSaveable { mutableStateOf(false) }
+    val subtitle = "Ultimi ${r.monthsAnalyzed} ${if (r.monthsAnalyzed == 1) "ciclo chiuso" else "cicli chiusi"}"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -139,15 +142,18 @@ private fun HistoryTab(r: FinancialReport, priceChanges: List<com.appgestionesol
                 }
             }
         }
-        item { TrendCard(r.cycles.takeLast(months), r) }
+        item { TrendCard(r.cycles.filter { !it.isCurrent }.takeLast(months), r) }
 
-        item { SectionHeader("Consigli per risparmiare") }
-        val tips = if (showAllTips) r.tips else r.tips.take(4)
-        items(tips) { TipCard(it) }
-        if (r.tips.size > 4) {
-            item {
-                TextButton(onClick = { showAllTips = !showAllTips }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showAllTips) "Mostra meno" else "Mostra tutti i ${r.tips.size} consigli")
+        val historyTips = r.tips.filter { !it.aboutCurrentCycle }
+        if (historyTips.isNotEmpty()) {
+            item { SectionHeader("Consigli per risparmiare") }
+            val tips = if (showAllTips) historyTips else historyTips.take(4)
+            items(tips) { TipCard(it) }
+            if (historyTips.size > 4) {
+                item {
+                    TextButton(onClick = { showAllTips = !showAllTips }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (showAllTips) "Mostra meno" else "Mostra tutti i ${historyTips.size} consigli")
+                    }
                 }
             }
         }
@@ -157,11 +163,11 @@ private fun HistoryTab(r: FinancialReport, priceChanges: List<com.appgestionesol
             item { PriceChangesCard(priceChanges) }
         }
 
-        item { SectionHeader("Indici di bilancio") }
-        item { RatiosCard(r.ratios) }
-
-        item { SectionHeader("Struttura delle spese") }
-        item { StructureCard(r) }
+        item { SectionHeader("Indici") }
+        item {
+            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item { RatiosCard(r) }
 
         if (r.recurring.isNotEmpty()) {
             item { SectionHeader("Spese ricorrenti") }
@@ -201,8 +207,10 @@ private fun DiagnosisCard(r: FinancialReport) {
                     Text("${d.score}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Ink)
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(d.summary, style = MaterialTheme.typography.bodyMedium, color = Ink)
+            if (d.summary.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(d.summary, style = MaterialTheme.typography.bodyMedium, color = Ink)
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 "Analisi su ${r.monthsAnalyzed} ${if (r.monthsAnalyzed == 1) "ciclo chiuso" else "cicli chiusi"} · punteggio su 100",
@@ -258,12 +266,13 @@ private fun Kpi(label: String, value: String, caption: String, color: Color, mod
 @Composable
 private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
     val finance = AppTheme.finance
-    val max = cycles.maxOfOrNull { maxOf(it.income, it.expenses) }?.takeIf { it > 0 } ?: 1.0
+    val ceiling = TrendScale.ceiling(cycles.flatMap { listOf(it.income, it.expenses) })
+    val compact = cycles.size > 6
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(180.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (cycles.size > 6) 4.dp else 10.dp),
+                modifier = Modifier.fillMaxWidth().height(200.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 cycles.forEach { c ->
@@ -272,8 +281,8 @@ private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        Bar(c.income / max, finance.income.copy(alpha = if (c.isCurrent) 1f else 0.85f), Modifier.weight(1f))
-                        Bar(c.expenses / max, if (c.isCurrent) MaterialTheme.colorScheme.secondary else finance.expense.copy(alpha = 0.85f), Modifier.weight(1f))
+                        Bar(c.income, ceiling, true, finance.income.copy(alpha = 0.85f), Modifier.weight(1f))
+                        Bar(c.expenses, ceiling, !compact, finance.expense.copy(alpha = 0.85f), Modifier.weight(1f))
                     }
                 }
             }
@@ -283,7 +292,6 @@ private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
                     Text(
                         if (cycles.size > 6) c.label.take(1) else c.label,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (c.isCurrent) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center
                     )
@@ -297,8 +305,6 @@ private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
                 LegendDot(finance.expense); Spacer(Modifier.width(6.dp))
                 Text("Uscite", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.width(14.dp))
-                LegendDot(MaterialTheme.colorScheme.secondary); Spacer(Modifier.width(6.dp))
-                Text("Ciclo attuale", style = MaterialTheme.typography.labelMedium)
             }
             r.expenseTrend?.let { t ->
                 Spacer(Modifier.height(12.dp))
@@ -331,13 +337,43 @@ private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
 }
 
 @Composable
-private fun Bar(fraction: Double, color: Color, modifier: Modifier) {
-    Box(
-        modifier
-            .fillMaxHeight((fraction.toFloat()).coerceIn(0.015f, 1f))
-            .background(color, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-    )
+private fun Bar(value: Double, ceiling: Double, showAmount: Boolean, color: Color, modifier: Modifier) {
+    val over = value > ceiling * 1.0001
+    val fraction = (minOf(value, ceiling) / ceiling).toFloat().coerceIn(0.015f, 1f)
+    Column(modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight((1f - fraction).coerceAtLeast(0.001f)))
+        // il testo occupa sempre la stessa altezza, così le barre restano confrontabili
+        Text(
+            if (showAmount && value > 0) (if (over) euro(value) else abbreviateAmount(value)) else " ",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Visible,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .weight(fraction)
+                .background(color, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+        ) {
+            if (over) {
+                // segno di taglio: la barra è più alta della scala
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.surface)
+                )
+            }
+        }
+    }
 }
+
+/** Importo breve per le barre: 3,1k invece di 3.120 €. */
+private fun abbreviateAmount(v: Double): String =
+    if (v >= 1000) String.format(java.util.Locale.ITALIAN, "%.1fk", v / 1000) else String.format(java.util.Locale.ITALIAN, "%.0f", v)
 
 private fun signed(v: Double) = (if (v < 0) "−" else "+") + euro(v)
 
@@ -383,8 +419,10 @@ internal fun TipCard(tip: SavingTip) {
 // --------------------------------------------------------------------------- Indici
 
 @Composable
-private fun RatiosCard(ratios: List<FinancialRatio>) {
+private fun RatiosCard(r: FinancialReport) {
     val finance = AppTheme.finance
+    // il tasso di risparmio è già nei riquadri in alto
+    val ratios = r.ratios.filter { it.label != "Tasso di risparmio" }
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             ratios.forEach { ratio ->
@@ -411,6 +449,7 @@ private fun RatiosCard(ratios: List<FinancialRatio>) {
                     )
                 }
             }
+            StructureContent(r)
         }
     }
 }
@@ -418,10 +457,10 @@ private fun RatiosCard(ratios: List<FinancialRatio>) {
 // --------------------------------------------------------------------------- Struttura
 
 @Composable
-private fun StructureCard(r: FinancialReport) {
+private fun StructureContent(r: FinancialReport) {
     val finance = AppTheme.finance
-    FlatCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp)) {
+    run {
+        Column {
             Text("Costi fissi e variabili (media mensile)", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(10.dp))
             val total = (r.fixedMonthly + r.variableMonthly).takeIf { it > 0 } ?: 1.0

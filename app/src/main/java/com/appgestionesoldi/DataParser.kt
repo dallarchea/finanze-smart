@@ -53,7 +53,7 @@ private val dateFormatters: List<Pair<DateTimeFormatter, DateTimeFormatter>> =
 fun parseAmount(amountStr: String): Double = parseAmountOrNull(amountStr) ?: 0.0
 
 fun parseAmountOrNull(amountStr: String): Double? {
-    var clean = amountStr.replace("€", "").replace(" ", "").trim()
+    var clean = amountStr.replace("€", "").replace(Regex("EUR", RegexOption.IGNORE_CASE), "").replace(" ", "").trim()
     if (clean.contains(",") && clean.indexOf(",") > clean.lastIndexOf(".")) {
         clean = clean.replace(".", "").replace(",", ".")
     } else if (clean.contains(",") && clean.indexOf(".") > clean.lastIndexOf(",")) {

@@ -114,4 +114,13 @@ class StatementTableTest {
         assertFalse(rows[1].pending)
         assertEquals(1234.56, rows[1].amount, 0.0001)
     }
+
+    @Test
+    fun `importi con la valuta`() {
+        assertEquals(-4.0, parseAmountOrNull("-4 EUR")!!, 0.001)
+        assertEquals(0.02, parseAmountOrNull("0.02 EUR")!!, 0.001)
+        assertEquals(-4.5, parseAmountOrNull("EUR -4,50")!!, 0.001)
+        assertEquals(-104.54, parseAmountOrNull("-104.54 EUR")!!, 0.001)
+        assertEquals(-1234.56, parseAmountOrNull("-1.234,56 €")!!, 0.001)
+    }
 }

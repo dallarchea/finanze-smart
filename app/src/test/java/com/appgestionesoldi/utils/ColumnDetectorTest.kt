@@ -112,6 +112,13 @@ class ColumnDetectorTest {
     }
 
     @Test
+    fun `importo con valuta come testo`() {
+        val headers = listOf("Data valuta", "Data", "Causale", "Movimento", "Beneficiario", "Importo")
+        val rows = (1..6).map { listOf("0$it/11/2026", "0$it/11/2026", "Negozio Demo $it", "Pagamento con carta", "-", "-$it.5 EUR") }
+        assertEquals(ColumnMapping(date = 1, amount = 5, description = 2), ColumnDetector.detect(headers, rows).mapping)
+    }
+
+    @Test
     fun `isPending`() {
         assertTrue(ColumnDetector.isPending("NON CONTABILIZZATO"))
         assertTrue(ColumnDetector.isPending("In attesa"))

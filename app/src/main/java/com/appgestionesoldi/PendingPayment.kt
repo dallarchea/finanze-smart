@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 /** Pagamento rilevato da una notifica, in attesa di conferma dell'utente. */
@@ -31,6 +32,9 @@ interface PendingPaymentDao {
 
     @Insert
     suspend fun insert(payment: PendingPayment): Long
+
+    @Update
+    suspend fun update(payment: PendingPayment)
 
     @Query("DELETE FROM pending_payments WHERE id = :id")
     suspend fun delete(id: Int)

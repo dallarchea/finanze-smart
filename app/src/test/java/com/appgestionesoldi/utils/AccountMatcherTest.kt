@@ -58,6 +58,30 @@ class AccountMatcherTest {
         val b = tx(21, 1, 50.0, "Rimborso", 18)
         assertNull(AccountMatcher.transferCategory(a, main, listOf(main, acc), listOf(b)))
     }
+    @Test fun `cifre sparse che formano il numero non contano`() {
+        val t = tx(30, 2, 20.0, "Pagamento 10/00 del 0000 importo 1234,00", 18)
+        assertNull(AccountMatcher.transferCategory(t, acc, listOf(main, acc), emptyList()))
+        val u = tx(31, 2, 20.0, "Rif 1000 e 0000 1234 euro", 18)
+        assertNull(AccountMatcher.transferCategory(u, acc, listOf(main, acc), emptyList()))
+    }
+    @Test fun `numero scritto in modi diversi`() {
+        for (d in listOf("100000001234", "1000 00001234", "1000/00001234", "1000.0000.1234")) {
+            val inn = tx(32, 2, 20.0, "Bonifico MIO $d", 18)
+            assertEquals(d, Categories.TRANSFERS, AccountMatcher.transferCategory(inn, acc, listOf(main, acc), emptyList()))
+        }
+    }
+    @Test fun `uscita dal principale verso numero del risparmio e risparmio`() {
+        val out = tx(33, 1, -40.0, "Bonifico a IT00X0000000000000000099999", 18)
+        assertEquals(Categories.SAVINGS, AccountMatcher.transferCategory(out, main, listOf(main, acc), emptyList()))
+    }
+    @Test fun `controparte piu vicina e importo zero`() {
+        val inn = tx(34, 2, 50.0, "Bonifico", 20)
+        val far = tx(35, 1, -50.0, "Bonifico", 16)
+        val near = tx(36, 3, -50.0, "Bonifico", 19)
+        val third = Account(3, "", "Altro", Account.TYPE_MAIN)
+        assertEquals(Categories.TRANSFERS, AccountMatcher.transferCategory(inn, acc, listOf(main, acc, third), listOf(far, near)))
+        assertNull(AccountMatcher.transferCategory(tx(37, 2, 0.0, "x", 20), acc, listOf(main, acc), listOf(tx(38, 1, 0.0, "y", 20))))
+    }
     @Test fun `interessi`() {
         assertTrue(AccountMatcher.isInterest("Liquidazione interessi-commissioni-spese"))
         assertFalse(AccountMatcher.isInterest("Pagamento con carta"))

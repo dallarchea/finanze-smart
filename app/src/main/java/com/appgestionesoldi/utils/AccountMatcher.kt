@@ -29,11 +29,7 @@ object AccountMatcher {
 
     fun accountForCell(cell: String?, accounts: List<Account>, fallback: Int): Int {
         if (cell.isNullOrBlank()) return fallback
-        val digits = digitsOnly(cell)
-        accounts.firstOrNull { a ->
-            val n = digitsOnly(a.number)
-            n.length >= MIN_NUMBER_DIGITS && digits.contains(n)
-        }?.let { return it.id }
+        accounts.firstOrNull { numberAppearsIn(it.number, cell) }?.let { return it.id }
         val card = cardDigitsIn(cell)
         if (card != null) accounts.firstOrNull { card in it.cardList }?.let { return it.id }
         return fallback
@@ -51,19 +47,19 @@ object AccountMatcher {
         accounts: List<Account>,
         others: List<Transaction>,
     ): String? {
-        val descDigits = digitsOnly(t.description)
         val byNumber = accounts.firstOrNull { a ->
-            val n = digitsOnly(a.number)
-            a.id != own.id && n.length >= MIN_NUMBER_DIGITS && descDigits.contains(n)
+            a.id != own.id && numberAppearsIn(a.number, t.description)
         }
         val counterpartAccount: Account? = byNumber ?: run {
             val date = t.parsedDate ?: return@run null
-            val match = others.firstOrNull { o ->
-                val od = o.parsedDate
-                o.accountId != own.id && od != null &&
-                    abs(o.amount + t.amount) <= AMOUNT_TOLERANCE &&
-                    abs(ChronoUnit.DAYS.between(date, od)) <= MAX_DAYS
-            } ?: return@run null
+            if (abs(t.amount) <= AMOUNT_TOLERANCE) return@run null
+            fun dist(o: Transaction) = abs(ChronoUnit.DAYS.between(date, o.parsedDate!!))
+            val match = others
+                .filter { o ->
+                    o.accountId != own.id && o.parsedDate != null &&
+                        abs(o.amount + t.amount) <= AMOUNT_TOLERANCE && dist(o) <= MAX_DAYS
+                }
+                .minByOrNull { dist(it) } ?: return@run null
             accounts.firstOrNull { it.id == match.accountId }
                 ?: Account(id = match.accountId, number = "", alias = "", type = Account.TYPE_MAIN)
         }
@@ -75,5 +71,15 @@ object AccountMatcher {
         return Categories.TRANSFERS
     }
 
-    private fun digitsOnly(s: String) = s.filter { it in '0'..'9' }
+    /**
+     * Il numero del conto compare scritto per intero nel testo: stessi caratteri (lettere e cifre),
+     * al massimo con un separatore (spazio . / -) fra due caratteri consecutivi, non dentro un'altra sequenza.
+     */
+    private fun numberAppearsIn(number: String, text: String): Boolean {
+        val chars = number.filter { it.isLetterOrDigit() }
+        if (chars.count { it in '0'..'9' } < MIN_NUMBER_DIGITS) return false
+        val body = chars.map { Regex.escape(it.toString()) }.joinToString("""[\s./-]?""")
+        val re = Regex("""(?<![A-Za-z0-9])$body(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+        return re.containsMatchIn(text)
+    }
 }

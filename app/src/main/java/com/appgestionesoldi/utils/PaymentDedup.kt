@@ -6,7 +6,8 @@ package com.appgestionesoldi.utils
  * ("PLANET PIZZA"): per questo confrontiamo i nomi per prefisso.
  */
 object PaymentDedup {
-    private fun normalize(name: String) = name.trim().replace(Regex("\\s+"), " ").lowercase()
+    /** Nome confrontabile: minuscolo, spazi singoli, senza spazi ai bordi. */
+    fun normalize(name: String) = name.trim().replace(Regex("\\s+"), " ").lowercase()
 
     /** True se i due nomi indicano lo stesso esercente (uno è l'inizio dell'altro). */
     fun sameMerchant(a: String, b: String): Boolean {

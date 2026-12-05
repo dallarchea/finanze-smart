@@ -43,6 +43,15 @@ interface TransactionDao {
     @Insert
     suspend fun insert(transaction: Transaction): Long
 
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun get(id: Int): Transaction?
+
+    @Query("SELECT * FROM transactions ORDER BY parsedDate DESC, id DESC")
+    fun observeAllNewestFirst(): Flow<List<Transaction>>
+
+    @Query("SELECT * FROM transactions WHERE parsedDate >= :from")
+    suspend fun getFrom(from: LocalDate): List<Transaction>
+
     @Query("SELECT * FROM transactions WHERE source = :source AND parsedDate >= :from AND parsedDate <= :to")
     suspend fun getBySourceBetween(source: String, from: LocalDate, to: LocalDate): List<Transaction>
 }

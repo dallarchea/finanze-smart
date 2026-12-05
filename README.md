@@ -15,12 +15,13 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="23%" alt="Home">&nbsp;
-  <img src="docs/screenshots/mov.png" width="23%" alt="Movimenti">&nbsp;
-  <img src="docs/screenshots/goals.png" width="23%" alt="Obiettivi">&nbsp;
-  <img src="docs/screenshots/stats.png" width="23%" alt="Statistiche">
+  <img src="docs/screenshots/home.png" width="18.5%" alt="Home">&nbsp;
+  <img src="docs/screenshots/mov.png" width="18.5%" alt="Movimenti">&nbsp;
+  <img src="docs/screenshots/goals.png" width="18.5%" alt="Obiettivi">&nbsp;
+  <img src="docs/screenshots/stats.png" width="18.5%" alt="Statistiche, questo ciclo">&nbsp;
+  <img src="docs/screenshots/stats-mesi.png" width="18.5%" alt="Statistiche, ultimi mesi">
 </p>
-<p align="center"><sub>Home · Movimenti · Obiettivi · Statistiche — dati dimostrativi</sub></p>
+<p align="center"><sub>Home · Movimenti · Obiettivi · Statistiche: questo ciclo e ultimi mesi — dati dimostrativi</sub></p>
 
 ---
 
@@ -39,15 +40,19 @@
       <h3>📲 Pagamenti registrati da soli</h3>
       Legge le notifiche di <b>Google Wallet</b>, <b>Samsung Wallet</b> e <b>Intesa Sanpaolo</b>
       (compreso l'accredito dello stipendio) e propone il movimento già compilato e
-      categorizzato. Nessun'altra app viene letta.
+      categorizzato. Gli esercenti abituali vengono <b>registrati da soli</b>, con un tasto
+      “Annulla” nella notifica; la doppia notifica banca + wallet diventa un solo movimento
+      e i nomi corretti a mano vengono ricordati. Nessun'altra app viene letta.
     </td>
   </tr>
   <tr>
     <td valign="top">
-      <h3>🧠 Statistiche da analista</h3>
-      Diagnosi del ciclo, tasso di risparmio, spese fisse sul reddito, confronto con la tua
-      media, pagamenti ricorrenti e <b>aumenti di prezzo</b> degli abbonamenti
-      (“Netflix: +1,00 €, 12 € in più l'anno”), con consigli concreti.
+      <h3>🧠 Statistiche in due schede</h3>
+      <b>Questo ciclo</b>: entrati, spesi, in arrivo e quanto resta fino allo stipendio, il
+      <b>ritmo</b> rispetto a come spendi di solito allo stesso giorno del ciclo, le categorie
+      sopra la media e le spese straordinarie. <b>Ultimi mesi</b>: diagnosi, andamento dei
+      cicli chiusi, indici, pagamenti ricorrenti e <b>aumenti di prezzo</b> degli abbonamenti
+      (“Netflix: +1,00 €, 12 € in più l'anno”).
     </td>
     <td valign="top">
       <h3>🎯 Obiettivi e spese previste</h3>
@@ -66,6 +71,20 @@
       <h3>🔐 Sicurezza e backup</h3>
       Blocco con <b>impronta o PIN</b>, backup completo in un file JSON da salvare dove vuoi
       e ripristino in un tocco. Import dei movimenti da estratto conto (CSV/Excel).
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🍕 Spese divise</h3>
+      Una cena per quattro conta solo per la tua parte: dividi la spesa in 2, 3 o 4, scrivi
+      chi ti deve il resto e la Home mostra <b>chi ti deve quanto</b> finché non segni
+      “Saldato”.
+    </td>
+    <td valign="top">
+      <h3>🔎 Ricerca ed esportazione</h3>
+      Cerca tra tutti i movimenti per nome o importo (“&gt;50”, “16,50”), su questo ciclo,
+      quest'anno o da sempre, ed <b>esporta in CSV</b> per Excel. Una spesa molto più alta del
+      solito per quell'esercente o categoria viene segnalata subito.
     </td>
   </tr>
 </table>

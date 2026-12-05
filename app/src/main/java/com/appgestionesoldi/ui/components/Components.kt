@@ -94,7 +94,11 @@ fun TransactionRow(transaction: Transaction, modifier: Modifier = Modifier, onCl
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${transaction.category} · ${transaction.date}",
+                "${transaction.category} · ${transaction.date}" + when {
+                    transaction.sharedAmount <= 0 -> ""
+                    transaction.isOpenCredit -> " · ${transaction.sharedWith ?: "altri"} ti deve ${com.appgestionesoldi.ui.formatEuro(transaction.sharedAmount)}"
+                    else -> " · diviso"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1

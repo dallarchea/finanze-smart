@@ -27,6 +27,7 @@ import com.appgestionesoldi.ui.components.FlatCard
 import com.appgestionesoldi.ui.theme.AppTheme
 import com.appgestionesoldi.utils.FinancialAnalysis.euro
 import com.appgestionesoldi.utils.UpcomingForecast
+import com.appgestionesoldi.utils.UpcomingItem
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -76,25 +77,7 @@ fun UpcomingCard(f: UpcomingForecast) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                 val shown = if (expanded) f.items else f.items.take(4)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 12.dp)) {
-                    shown.forEach { item ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CategoryAvatar(item.category, size = 32.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    when {
-                                        item.isLate -> "attesa, non ancora arrivata"
-                                        item.expectedDate == LocalDate.now() -> "oggi"
-                                        else -> item.expectedDate.format(dayFormat)
-                                    } + if (item.isPlanned) " · da accantonare" else "",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (item.isLate) finance.warning else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text("−" + euro(item.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                    shown.forEach { item -> UpcomingItemRow(item) }
                 }
                 if (f.items.size > 4) {
                     TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
@@ -103,5 +86,28 @@ fun UpcomingCard(f: UpcomingForecast) {
                 }
             }
         }
+    }
+}
+
+/** Una riga di "uscite in arrivo": usata dalla Home e dalla scheda Statistiche. */
+@Composable
+fun UpcomingItemRow(item: UpcomingItem) {
+    val finance = AppTheme.finance
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CategoryAvatar(item.category, size = 32.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when {
+                    item.isLate -> "attesa, non ancora arrivata"
+                    item.expectedDate == LocalDate.now() -> "oggi"
+                    else -> item.expectedDate.format(dayFormat)
+                } + if (item.isPlanned) " · da accantonare" else "",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (item.isLate) finance.warning else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text("−" + euro(item.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }

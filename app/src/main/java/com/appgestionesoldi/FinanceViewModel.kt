@@ -9,6 +9,7 @@ import com.appgestionesoldi.data.database.AppDatabase
 import com.appgestionesoldi.data.database.Category
 import com.appgestionesoldi.data.database.CategoryRule
 import com.appgestionesoldi.data.database.PendingPayment
+import com.appgestionesoldi.data.database.learn
 import com.appgestionesoldi.payments.PaymentInbox
 import com.appgestionesoldi.utils.Categories
 import com.appgestionesoldi.utils.Categorizer
@@ -21,7 +22,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
+import com.appgestionesoldi.utils.CyclePace
+import com.appgestionesoldi.utils.CyclePaceCalculator
 import com.appgestionesoldi.utils.FinancialAnalysis
+import kotlinx.coroutines.flow.shareIn
 import com.appgestionesoldi.utils.FinancialReport
 import kotlinx.coroutines.flow.debounce
 import com.appgestionesoldi.widget.FinanceWidgets
@@ -80,11 +84,28 @@ class FinanceViewModel(
 
     val allCategories: Flow<List<Category>> = db.categoryDao().getAllCategories()
 
-    /** Analisi di bilancio sugli ultimi 12 cicli: statistiche, indici, consigli. */
-    val financialReport: Flow<FinancialReport> = cycle.flatMapLatest { currentCycle ->
-        db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-11))
-            .map { FinancialAnalysis.analyze(it, currentCycle) }
+    /**
+     * Analisi di bilancio e ritmo di spesa dalla stessa sottoscrizione: i 12 cicli chiusi più quello attuale.
+     * Il ritmo usa la stessa soglia di spesa straordinaria del report.
+     */
+    private val statistics: Flow<Pair<FinancialReport, CyclePace?>> = cycle.flatMapLatest { currentCycle ->
+        db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-12))
+            .map { transactions ->
+                val report = FinancialAnalysis.analyze(transactions, currentCycle, cyclesBack = 13)
+                val pace = CyclePaceCalculator.compute(
+                    transactions, currentCycle,
+                    oneOffThreshold = FinancialAnalysis.oneOffThreshold(report.avgExpenses),
+                    categoryMonthlyAvg = report.categories.associate { it.name to it.average },
+                )
+                report to pace
+            }
     }.flowOn(Dispatchers.Default)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
+
+    val financialReport: Flow<FinancialReport> = statistics.map { it.first }
+
+    /** Ritmo di spesa del ciclo in corso rispetto al solito. */
+    val cyclePace: Flow<CyclePace?> = statistics.map { it.second }
 
     /** Uscite attese fino al prossimo stipendio e quanto resta da spendere. */
     val upcoming: Flow<UpcomingForecast> = cycle.flatMapLatest { c ->
@@ -98,6 +119,12 @@ class FinanceViewModel(
         .getTransactionsFrom(LocalDate.now().minusMonths(13))
         .map { com.appgestionesoldi.utils.PriceChanges.detect(it) }
         .flowOn(Dispatchers.Default)
+
+    /** Tutti i movimenti, dal più recente: per cercare oltre il ciclo in corso. */
+    val allTransactions: Flow<List<Transaction>> = db.transactionDao().observeAllNewestFirst()
+
+    /** Spese divise di cui aspetti ancora la quota degli altri. */
+    val openCredits: Flow<List<Transaction>> = allTransactions.map { list -> list.filter { it.isOpenCredit } }
 
     /** Pagamenti rilevati dalle notifiche in attesa di conferma. */
     val pendingPayments: Flow<List<PendingPayment>> = db.pendingPaymentDao().observeAll()
@@ -239,6 +266,50 @@ class FinanceViewModel(
         viewModelScope.launch { settingsStore.setAppLock(enabled) }
     }
 
+    fun setAutoRegisterHabitual(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setAutoRegisterHabitual(enabled) }
+    }
+
+    /** Salva i movimenti indicati in un CSV (separatore ";", si apre con Excel). */
+    fun exportCsv(uri: android.net.Uri, transactions: List<Transaction>? = null) {
+        viewModelScope.launch {
+            _messages.emit(
+                runCatching {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        val list = transactions ?: db.transactionDao().getAll()
+                        val bytes = "﻿".toByteArray() + com.appgestionesoldi.utils.CsvExport.build(list).toByteArray()
+                        appContext.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("Impossibile scrivere il file")
+                        list.size
+                    }
+                }.fold({ "Esportati $it movimenti" }, { "Esportazione non riuscita: ${it.message}" })
+            )
+        }
+    }
+
+    /**
+     * Gli altri ti hanno restituito la loro quota. Se il rimborso è arrivato come bonifico
+     * (stesso importo, nome nella descrizione) lo segna come giroconto, così non conta come entrata.
+     */
+    fun settleCredit(transaction: Transaction) {
+        viewModelScope.launch {
+            db.transactionDao().update(transaction.copy(sharedSettled = true))
+            val person = transaction.sharedWith?.trim()?.split(" ")?.firstOrNull()?.lowercase()?.takeIf { it.length >= 3 }
+            val since = transaction.parsedDate ?: LocalDate.MIN
+            val refund = person?.let { p ->
+                db.transactionDao().getAll().firstOrNull {
+                    it.amount > 0 && it.category == Categories.INCOME && kotlin.math.abs(it.amount - transaction.sharedAmount) < 0.005 &&
+                        it.parsedDate?.isBefore(since) == false && it.description.lowercase().contains(p)
+                }
+            }
+            if (refund != null) {
+                db.transactionDao().update(refund.copy(category = Categories.TRANSFERS))
+                _messages.emit("Saldato · il bonifico di ${transaction.sharedWith} non conta come entrata")
+            } else {
+                _messages.emit("${transaction.sharedWith ?: "Quota"} saldata")
+            }
+        }
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
@@ -261,8 +332,9 @@ class FinanceViewModel(
             // Movimenti già registrati da una notifica (wallet o banca): la riga dell'estratto conto li conferma, non li duplica
             val walletUnmatched = all.filter { it.source == Transaction.SOURCE_WALLET && it.parsedDate != null }.toMutableList()
             val confirmedByBank = mutableListOf<Transaction>()
+            // per le spese divise l'estratto conto riporta il totale, non la tua quota
             val existing = all
-                .groupingBy { dedupKey(it.parsedDate, it.amount, it.description) }
+                .groupingBy { dedupKey(it.parsedDate, com.appgestionesoldi.utils.MovementSearch.totalAmount(it), it.description) }
                 .eachCount().toMutableMap()
 
             val fresh = rows.mapNotNull { r ->
@@ -276,7 +348,7 @@ class FinanceViewModel(
                 if (parsed != null) {
                     // la banca contabilizza il movimento fino a qualche giorno dopo la notifica
                     val match = walletUnmatched.firstOrNull {
-                        kotlin.math.abs(it.amount - r.amount) < 0.005 &&
+                        kotlin.math.abs(com.appgestionesoldi.utils.MovementSearch.totalAmount(it) - r.amount) < 0.005 &&
                             !parsed.isBefore(it.parsedDate) && !parsed.isAfter(it.parsedDate!!.plusDays(4))
                     }
                     if (match != null) {
@@ -316,7 +388,8 @@ class FinanceViewModel(
         names.filter { it.isNotBlank() }.forEach { db.categoryDao().insert(Category(name = it)) }
     }
 
-    fun addManualTransaction(description: String, amount: Double, category: String, date: LocalDate) {
+    /** [amount] è la tua quota (con segno); [sharedAmount] la parte che ti devono gli altri. */
+    fun addManualTransaction(description: String, amount: Double, category: String, date: LocalDate, sharedAmount: Double = 0.0, sharedWith: String? = null) {
         viewModelScope.launch {
             db.transactionDao().insertAll(
                 listOf(
@@ -326,7 +399,9 @@ class FinanceViewModel(
                         description = description.trim(),
                         category = category,
                         parsedDate = date,
-                        source = Transaction.SOURCE_MANUAL
+                        source = Transaction.SOURCE_MANUAL,
+                        sharedAmount = sharedAmount,
+                        sharedWith = sharedWith?.trim()?.takeIf { sharedAmount > 0 && it.isNotBlank() },
                     )
                 )
             )
@@ -364,15 +439,31 @@ class FinanceViewModel(
     }
 
     /** Salva le modifiche; se cambia la categoria la ricorda per i movimenti simili, come dal menu. */
-    fun updateTransaction(original: Transaction, description: String, amount: Double, category: String, date: LocalDate) {
+    fun updateTransaction(
+        original: Transaction, description: String, amount: Double, category: String, date: LocalDate,
+        sharedAmount: Double = original.sharedAmount, sharedWith: String? = original.sharedWith,
+    ) {
         viewModelScope.launch {
+            val shared = sharedAmount.coerceAtLeast(0.0)
             val updated = original.copy(
                 description = description.trim().ifBlank { original.description },
                 amount = amount,
                 parsedDate = date,
                 date = if (date == original.parsedDate) original.date else date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
+                sharedAmount = shared,
+                sharedWith = sharedWith?.trim()?.takeIf { shared > 0 && it.isNotBlank() },
+                sharedSettled = original.sharedSettled && shared > 0,
             )
             db.transactionDao().update(updated)
+            // Nome di un pagamento rilevato corretto a mano: lo ricordiamo per i prossimi e per quelli già registrati
+            if (original.source == Transaction.SOURCE_WALLET && updated.description != original.description) {
+                db.merchantAliasDao().learn(original.description, updated.description)
+                val same = db.transactionDao().getAll().filter {
+                    it.id != original.id && it.source == Transaction.SOURCE_WALLET && it.description.trim().equals(original.description.trim(), ignoreCase = true)
+                }
+                db.transactionDao().updateAll(same.map { it.copy(description = updated.description) })
+                if (same.isNotEmpty()) _messages.emit("Rinominati anche ${same.size} pagamenti di ${original.description}")
+            }
             if (category != original.category) updateTransactionCategory(updated, category)
             else _messages.emit("Movimento aggiornato")
         }

@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.appgestionesoldi.utils.TrendScale
 import com.appgestionesoldi.FinanceViewModel
 import com.appgestionesoldi.ui.components.CategoryAvatar
 import com.appgestionesoldi.ui.components.EmptyState
@@ -63,6 +66,7 @@ import com.appgestionesoldi.utils.FinancialAnalysis.euro
 import com.appgestionesoldi.utils.FinancialAnalysis.pct
 import com.appgestionesoldi.utils.FinancialRatio
 import com.appgestionesoldi.utils.FinancialReport
+import com.appgestionesoldi.utils.PriceChange
 import com.appgestionesoldi.utils.SavingTip
 import com.appgestionesoldi.utils.TipLevel
 import kotlin.math.abs
@@ -74,17 +78,20 @@ private val Ink = Color(0xFF0A0A0A)
 fun AnalysisScreen(viewModel: FinanceViewModel) {
     val report by viewModel.financialReport.collectAsState(initial = null)
     val priceChanges by viewModel.priceChanges.collectAsState(initial = emptyList())
-    var months by remember { mutableStateOf(6) }
-    var showAllTips by remember { mutableStateOf(false) }
+    val forecast by viewModel.upcoming.collectAsState(initial = null)
+    val pace by viewModel.cyclePace.collectAsState(initial = null)
+    var tab by rememberSaveable { mutableStateOf(StatsTab.CURRENT) }
+    // qui, non dentro la scheda: così restano scelti anche cambiando scheda
+    var months by rememberSaveable { mutableStateOf(6) }
+    var showAllTips by rememberSaveable { mutableStateOf(false) }
 
     val r = report
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (r == null) return@LazyColumn
-        if (!r.hasEnoughData) {
+    if (r == null) return
+    if (!r.hasEnoughData) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp)
+        ) {
             item {
                 FlatCard(Modifier.fillMaxWidth()) {
                     EmptyState(
@@ -94,9 +101,48 @@ fun AnalysisScreen(viewModel: FinanceViewModel) {
                     )
                 }
             }
-            return@LazyColumn
         }
+        return
+    }
 
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StatsTab.values().forEach { t ->
+                FilterChip(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) })
+            }
+        }
+        when (tab) {
+            StatsTab.CURRENT -> CurrentCycleTab(r, forecast, pace)
+            StatsTab.HISTORY -> HistoryTab(
+                r, priceChanges,
+                months = months, onMonthsChange = { months = it },
+                showAllTips = showAllTips, onShowAllTipsChange = { showAllTips = it },
+            )
+        }
+    }
+}
+
+private enum class StatsTab(val label: String) { CURRENT("Questo ciclo"), HISTORY("Ultimi mesi") }
+
+@Composable
+private fun HistoryTab(
+    r: FinancialReport,
+    priceChanges: List<PriceChange>,
+    months: Int,
+    onMonthsChange: (Int) -> Unit,
+    showAllTips: Boolean,
+    onShowAllTipsChange: (Boolean) -> Unit,
+) {
+    val subtitle = "Ultimi ${r.monthsAnalyzed} ${if (r.monthsAnalyzed == 1) "ciclo chiuso" else "cicli chiusi"}"
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         item { DiagnosisCard(r) }
         item { KpiGrid(r) }
 
@@ -104,20 +150,23 @@ fun AnalysisScreen(viewModel: FinanceViewModel) {
             SectionHeader("Andamento") {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(6, 12).forEach { m ->
-                        FilterChip(selected = months == m, onClick = { months = m }, label = { Text("$m mesi") })
+                        FilterChip(selected = months == m, onClick = { onMonthsChange(m) }, label = { Text("$m mesi") })
                     }
                 }
             }
         }
-        item { TrendCard(r.cycles.takeLast(months), r) }
+        item { TrendCard(r.cycles.filter { !it.isCurrent }.takeLast(months), r) }
 
-        item { SectionHeader("Consigli per risparmiare") }
-        val tips = if (showAllTips) r.tips else r.tips.take(4)
-        items(tips) { TipCard(it) }
-        if (r.tips.size > 4) {
-            item {
-                TextButton(onClick = { showAllTips = !showAllTips }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showAllTips) "Mostra meno" else "Mostra tutti i ${r.tips.size} consigli")
+        val historyTips = r.tips.filter { !it.aboutCurrentCycle }
+        if (historyTips.isNotEmpty()) {
+            item { SectionHeader("Consigli per risparmiare") }
+            val tips = if (showAllTips) historyTips else historyTips.take(4)
+            items(tips) { TipCard(it) }
+            if (historyTips.size > 4) {
+                item {
+                    TextButton(onClick = { onShowAllTipsChange(!showAllTips) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (showAllTips) "Mostra meno" else "Mostra tutti i ${historyTips.size} consigli")
+                    }
                 }
             }
         }
@@ -127,16 +176,11 @@ fun AnalysisScreen(viewModel: FinanceViewModel) {
             item { PriceChangesCard(priceChanges) }
         }
 
-        item { SectionHeader("Indici di bilancio") }
-        item { RatiosCard(r.ratios) }
-
-        item { SectionHeader("Struttura delle spese") }
-        item { StructureCard(r) }
-
-        if (r.categories.isNotEmpty()) {
-            item { SectionHeader("Categorie: questo ciclo vs media") }
-            item { CategoriesCard(r) }
+        item { SectionHeader("Indici") }
+        item {
+            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        item { RatiosCard(r) }
 
         if (r.recurring.isNotEmpty()) {
             item { SectionHeader("Spese ricorrenti") }
@@ -176,8 +220,10 @@ private fun DiagnosisCard(r: FinancialReport) {
                     Text("${d.score}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Ink)
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(d.summary, style = MaterialTheme.typography.bodyMedium, color = Ink)
+            if (d.summary.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(d.summary, style = MaterialTheme.typography.bodyMedium, color = Ink)
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 "Analisi su ${r.monthsAnalyzed} ${if (r.monthsAnalyzed == 1) "ciclo chiuso" else "cicli chiusi"} · punteggio su 100",
@@ -233,12 +279,13 @@ private fun Kpi(label: String, value: String, caption: String, color: Color, mod
 @Composable
 private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
     val finance = AppTheme.finance
-    val max = cycles.maxOfOrNull { maxOf(it.income, it.expenses) }?.takeIf { it > 0 } ?: 1.0
+    val ceiling = TrendScale.ceiling(cycles.flatMap { listOf(it.income, it.expenses) })
+    val compact = cycles.size > 6
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(180.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (cycles.size > 6) 4.dp else 10.dp),
+                modifier = Modifier.fillMaxWidth().height(200.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 cycles.forEach { c ->
@@ -247,8 +294,8 @@ private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        Bar(c.income / max, finance.income.copy(alpha = if (c.isCurrent) 1f else 0.85f), Modifier.weight(1f))
-                        Bar(c.expenses / max, if (c.isCurrent) MaterialTheme.colorScheme.secondary else finance.expense.copy(alpha = 0.85f), Modifier.weight(1f))
+                        Bar(c.income, ceiling, true, finance.income.copy(alpha = 0.85f), Modifier.weight(1f))
+                        Bar(c.expenses, ceiling, !compact || c.expenses > ceiling * 1.0001,finance.expense.copy(alpha = 0.85f), Modifier.weight(1f))
                     }
                 }
             }
@@ -258,7 +305,6 @@ private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
                     Text(
                         if (cycles.size > 6) c.label.take(1) else c.label,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (c.isCurrent) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center
                     )
@@ -271,9 +317,6 @@ private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
                 Spacer(Modifier.width(14.dp))
                 LegendDot(finance.expense); Spacer(Modifier.width(6.dp))
                 Text("Uscite", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.width(14.dp))
-                LegendDot(MaterialTheme.colorScheme.secondary); Spacer(Modifier.width(6.dp))
-                Text("Ciclo attuale", style = MaterialTheme.typography.labelMedium)
             }
             r.expenseTrend?.let { t ->
                 Spacer(Modifier.height(12.dp))
@@ -291,8 +334,10 @@ private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
                     )
                 }
             }
-            val best = r.bestCycle
-            val worst = r.worstCycle
+            // migliore e peggiore tra i cicli che si vedono nel grafico
+            val shown = cycles.filter { it.hasData && it.income > 0 }
+            val best = shown.maxByOrNull { it.net }
+            val worst = shown.minByOrNull { it.net }
             if (best != null && worst != null && best != worst) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -306,20 +351,50 @@ private fun TrendCard(cycles: List<CycleSummary>, r: FinancialReport) {
 }
 
 @Composable
-private fun Bar(fraction: Double, color: Color, modifier: Modifier) {
-    Box(
-        modifier
-            .fillMaxHeight((fraction.toFloat()).coerceIn(0.015f, 1f))
-            .background(color, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-    )
+private fun Bar(value: Double, ceiling: Double, showAmount: Boolean, color: Color, modifier: Modifier) {
+    val over = value > ceiling * 1.0001
+    val fraction = (minOf(value, ceiling) / ceiling).toFloat().coerceIn(0.015f, 1f)
+    Column(modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight((1f - fraction).coerceAtLeast(0.001f)))
+        // il testo occupa sempre la stessa altezza, così le barre restano confrontabili
+        Text(
+            if (showAmount && value > 0) abbreviateAmount(value) else " ",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Visible,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .weight(fraction)
+                .background(color, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+        ) {
+            if (over) {
+                // segno di taglio: la barra è più alta della scala
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.surface)
+                )
+            }
+        }
+    }
 }
+
+/** Importo breve per le barre: 3,1k invece di 3.120 €. */
+private fun abbreviateAmount(v: Double): String =
+    if (v >= 1000) String.format(java.util.Locale.ITALIAN, "%.1fk", v / 1000) else String.format(java.util.Locale.ITALIAN, "%.0f", v)
 
 private fun signed(v: Double) = (if (v < 0) "−" else "+") + euro(v)
 
 // --------------------------------------------------------------------------- Consigli
 
 @Composable
-private fun TipCard(tip: SavingTip) {
+internal fun TipCard(tip: SavingTip) {
     val finance = AppTheme.finance
     val (icon, tint) = when (tip.level) {
         TipLevel.WARNING -> Icons.Default.WarningAmber to finance.expense
@@ -358,8 +433,9 @@ private fun TipCard(tip: SavingTip) {
 // --------------------------------------------------------------------------- Indici
 
 @Composable
-private fun RatiosCard(ratios: List<FinancialRatio>) {
+private fun RatiosCard(r: FinancialReport) {
     val finance = AppTheme.finance
+    val ratios = r.ratios.filterNot { it.shownInKpi }
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             ratios.forEach { ratio ->
@@ -386,6 +462,7 @@ private fun RatiosCard(ratios: List<FinancialRatio>) {
                     )
                 }
             }
+            StructureContent(r)
         }
     }
 }
@@ -393,36 +470,34 @@ private fun RatiosCard(ratios: List<FinancialRatio>) {
 // --------------------------------------------------------------------------- Struttura
 
 @Composable
-private fun StructureCard(r: FinancialReport) {
+private fun StructureContent(r: FinancialReport) {
     val finance = AppTheme.finance
-    FlatCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp)) {
-            Text("Costi fissi e variabili (media mensile)", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(10.dp))
-            val total = (r.fixedMonthly + r.variableMonthly).takeIf { it > 0 } ?: 1.0
-            Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))) {
-                if (r.fixedMonthly > 0) Box(Modifier.weight((r.fixedMonthly / total).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
-                if (r.variableMonthly > 0) Box(Modifier.weight((r.variableMonthly / total).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(MaterialTheme.colorScheme.secondary))
-            }
-            Spacer(Modifier.height(8.dp))
-            Row {
-                LegendLine(MaterialTheme.colorScheme.primary, "Fissi", "${euro(r.fixedMonthly)} · ${pct(r.fixedMonthly / total)}", Modifier.weight(1f))
-                LegendLine(MaterialTheme.colorScheme.secondary, "Variabili", "${euro(r.variableMonthly)} · ${pct(r.variableMonthly / total)}", Modifier.weight(1f))
-            }
+    Column {
+        Text("Costi fissi e variabili (media mensile)", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(10.dp))
+        val total = (r.fixedMonthly + r.variableMonthly).takeIf { it > 0 } ?: 1.0
+        Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))) {
+            if (r.fixedMonthly > 0) Box(Modifier.weight((r.fixedMonthly / total).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            if (r.variableMonthly > 0) Box(Modifier.weight((r.variableMonthly / total).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(MaterialTheme.colorScheme.secondary))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row {
+            LegendLine(MaterialTheme.colorScheme.primary, "Fissi", "${euro(r.fixedMonthly)} · ${pct(r.fixedMonthly / total)}", Modifier.weight(1f))
+            LegendLine(MaterialTheme.colorScheme.secondary, "Variabili", "${euro(r.variableMonthly)} · ${pct(r.variableMonthly / total)}", Modifier.weight(1f))
+        }
 
-            r.split?.let { s ->
-                Spacer(Modifier.height(20.dp))
-                Text("Regola 50/30/20 sulle entrate", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Una guida diffusa: 50% necessità, 30% desideri, 20% risparmio.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                SplitRow("Necessità", s.needs, 0.50, higherIsBetter = false, finance.expense, finance.income)
-                SplitRow("Desideri", s.wants, 0.30, higherIsBetter = false, finance.expense, finance.income)
-                SplitRow("Risparmio", s.savings, 0.20, higherIsBetter = true, finance.expense, finance.income)
-            }
+        r.split?.let { s ->
+            Spacer(Modifier.height(20.dp))
+            Text("Regola 50/30/20 sulle entrate", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Una guida diffusa: 50% necessità, 30% desideri, 20% risparmio.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            SplitRow("Necessità", s.needs, 0.50, higherIsBetter = false, finance.expense, finance.income)
+            SplitRow("Desideri", s.wants, 0.30, higherIsBetter = false, finance.expense, finance.income)
+            SplitRow("Risparmio", s.savings, 0.20, higherIsBetter = true, finance.expense, finance.income)
         }
     }
 }
@@ -465,7 +540,7 @@ private fun SplitRow(label: String, value: Double, target: Double, higherIsBette
 // --------------------------------------------------------------------------- Categorie, ricorrenti, esercenti
 
 @Composable
-private fun CategoriesCard(r: FinancialReport) {
+internal fun CategoriesCard(r: FinancialReport) {
     val finance = AppTheme.finance
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
@@ -486,6 +561,13 @@ private fun CategoriesCard(r: FinancialReport) {
                         if (c.current - c.currentOrdinary > 1) {
                             Text(
                                 "di cui ${euro(c.current - c.currentOrdinary)} straord.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (c.isOnlyExtraordinary) {
+                            Text(
+                                "straordinaria",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -545,7 +627,7 @@ private fun RecurringCard(r: FinancialReport) {
 
 /** Pagamenti ricorrenti aumentati di recente: quanto costano in più in un anno. */
 @Composable
-private fun PriceChangesCard(changes: List<com.appgestionesoldi.utils.PriceChange>) {
+private fun PriceChangesCard(changes: List<PriceChange>) {
     val finance = AppTheme.finance
     val dayMonth = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ITALIAN)
     FlatCard(Modifier.fillMaxWidth()) {

@@ -60,6 +60,8 @@ data class FinancialRatio(
     val target: Double,
     val higherIsBetter: Boolean,
     val explanation: String,
+    /** Già mostrato nei riquadri in alto: non si ripete nell'elenco degli indici. */
+    val shownInKpi: Boolean = false,
 ) {
     val isHealthy get() = if (higherIsBetter) value >= target else value <= target
 }
@@ -74,7 +76,14 @@ data class SavingTip(
     val yearlySaving: Double? = null,
     /** Riguarda il ciclo in corso (non la media storica). */
     val aboutCurrentCycle: Boolean = false,
-)
+    /** Identifica i consigli che la scheda "Questo ciclo" tratta in modo particolare. */
+    val id: String? = null,
+) {
+    companion object {
+        const val ID_PROJECTION = "projection"
+        const val ID_ONE_OFFS = "one-offs"
+    }
+}
 
 data class Diagnosis(val score: Int, val verdict: String, val summary: String)
 
@@ -219,7 +228,7 @@ object FinancialAnalysis {
         } else null
 
         val ratios = buildList {
-            if (savingsRate != null) add(FinancialRatio("Tasso di risparmio", savingsRate, 0.20, true, "Quota delle entrate che ti resta a fine mese, dopo tutte le spese."))
+            if (savingsRate != null) add(FinancialRatio("Tasso di risparmio", savingsRate, 0.20, true, "Quota delle entrate che ti resta a fine mese, dopo tutte le spese.", shownInKpi = true))
             if (avgIncome > 0) {
                 add(FinancialRatio("Rate sul reddito", monthly(setOf("Rate e prestiti")) / avgIncome, 0.30, false, "Peso di mutui e finanziamenti. Le banche considerano sostenibile fino al 30–35%."))
                 add(FinancialRatio("Casa sul reddito", monthly(HOUSING_CATEGORIES) / avgIncome, 0.35, false, "Affitto, casa e bollette insieme. Sopra il 35% il bilancio diventa rigido."))
@@ -327,6 +336,23 @@ object FinancialAnalysis {
         return pretty.groupingBy { it }.eachCount().maxBy { it.value }.key
     }
 
+    private fun setAsideAdvice(total: Double) =
+        "Per spese grandi e prevedibili conviene accantonare una quota ogni mese (${euro(total / 12)} al mese per un anno) invece di assorbirle tutte insieme."
+
+    /**
+     * Consigli per la scheda "Questo ciclo". Lì c'è già il Ritmo di spesa: "sta correndo" si mostra solo se anche il ritmo è
+     * più veloce del solito (la proiezione lineare conta l'affitto di inizio ciclo e può dire il contrario).
+     * E c'è già la card delle spese straordinarie: del consiglio resta solo la parte sull'accantonamento.
+     */
+    fun currentCycleTips(r: FinancialReport, pace: CyclePace?): List<SavingTip> =
+        r.tips.filter { it.aboutCurrentCycle }
+            .filterNot { it.id == SavingTip.ID_PROJECTION && pace != null && pace.verdict != PaceVerdict.FASTER }
+            .map { tip ->
+                if (tip.id == SavingTip.ID_ONE_OFFS) {
+                    tip.copy(title = "Accantona per le spese grandi", body = setAsideAdvice(r.oneOffs.sumOf { it.amount }))
+                } else tip
+            }
+
     private fun buildTips(r: FinancialReport, closedExpenses: List<Transaction>, n: Int): List<SavingTip> {
         if (n == 0) return emptyList()
         val tips = mutableListOf<SavingTip>()
@@ -347,9 +373,9 @@ object FinancialAnalysis {
             val list = r.oneOffs.take(3).joinToString(", ") { "${it.name} (${eur(it.amount)})" }
             tips += SavingTip(
                 TipLevel.WARNING, "Spese straordinarie nel ciclo",
-                "Questo ciclo include ${eur(total)} di uscite fuori dall'ordinario: $list. " +
-                    "Per spese grandi e prevedibili conviene accantonare una quota ogni mese (${eur(total / 12)} al mese per un anno) invece di assorbirle tutte insieme.",
+                "Questo ciclo include ${eur(total)} di uscite fuori dall'ordinario: $list. " + setAsideAdvice(total),
                 aboutCurrentCycle = true,
+                id = SavingTip.ID_ONE_OFFS,
             )
         }
 
@@ -363,6 +389,7 @@ object FinancialAnalysis {
                     "Al ritmo attuale le spese ordinarie arriveranno a circa ${eur(ordinary)}, ${eur(ordinary - r.avgExpenses)} sopra la tua media mensile." +
                         (if (oneOffTotal > 0) " A queste si aggiungono le spese straordinarie." else ""),
                     aboutCurrentCycle = true,
+                    id = SavingTip.ID_PROJECTION,
                 )
             }
         }
@@ -531,7 +558,7 @@ object FinancialAnalysis {
             }
             appendLine()
             appendLine("Diagnosi: ${r.diagnosis.verdict} (${r.diagnosis.score}/100)")
-            appendLine(r.diagnosis.summary)
+            if (r.diagnosis.summary.isNotBlank()) appendLine(r.diagnosis.summary)
             val tips = r.tips.filter { it.level != TipLevel.POSITIVE }.take(3)
             if (tips.isNotEmpty()) {
                 appendLine()

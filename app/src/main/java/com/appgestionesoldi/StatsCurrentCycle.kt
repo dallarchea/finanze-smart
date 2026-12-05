@@ -26,23 +26,22 @@ import com.appgestionesoldi.ui.components.FlatCard
 import com.appgestionesoldi.ui.components.SectionHeader
 import com.appgestionesoldi.ui.theme.AppTheme
 import com.appgestionesoldi.utils.CyclePace
+import com.appgestionesoldi.utils.FinancialAnalysis
 import com.appgestionesoldi.utils.FinancialAnalysis.euro
 import com.appgestionesoldi.utils.FinancialReport
 import com.appgestionesoldi.utils.PaceVerdict
 import com.appgestionesoldi.utils.UpcomingForecast
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
 private val CycleInk = Color(0xFF0A0A0A)
 private val shortDay = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
-private val upcomingDay = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ITALIAN)
 
 /** Scheda "Questo ciclo": come sta andando il ciclo e quanto resta da spendere. */
 @Composable
 fun CurrentCycleTab(report: FinancialReport, forecast: UpcomingForecast?, pace: CyclePace?) {
-    val tips = report.tips.filter { it.aboutCurrentCycle }
+    val tips = FinancialAnalysis.currentCycleTips(report, pace)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp),
@@ -133,7 +132,7 @@ private fun PaceCard(pace: CyclePace) {
     val (text, color) = when (pace.verdict) {
         PaceVerdict.FASTER -> "Più veloce del solito: +$diff rispetto a questo punto del ciclo" to finance.expense
         PaceVerdict.IN_LINE -> "In linea con il solito" to MaterialTheme.colorScheme.onSurface
-        PaceVerdict.SLOWER -> "Più lento del solito: −$diff" to finance.income
+        PaceVerdict.SLOWER -> "Più lento del solito: −$diff rispetto a questo punto del ciclo" to finance.income
     }
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -151,28 +150,9 @@ private fun PaceCard(pace: CyclePace) {
 
 @Composable
 private fun UpcomingList(f: UpcomingForecast) {
-    val finance = AppTheme.finance
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            f.items.forEach { item ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CategoryAvatar(item.category, size = 32.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            when {
-                                item.isLate -> "attesa, non ancora arrivata"
-                                item.expectedDate == LocalDate.now() -> "oggi"
-                                else -> item.expectedDate.format(upcomingDay)
-                            } + if (item.isPlanned) " · da accantonare" else "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (item.isLate) finance.warning else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text("−" + euro(item.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-            }
+            f.items.forEach { item -> UpcomingItemRow(item) }
         }
     }
 }

@@ -26,6 +26,8 @@ object CyclePaceCalculator {
         cycle: FinanceCycle,
         today: LocalDate = LocalDate.now(),
         cyclesBack: Int = 6,
+        /** Soglia delle spese straordinarie; se manca si ricava dai cicli chiusi usati qui (nell'app è quella del report). */
+        oneOffThreshold: Double? = null,
     ): CyclePace? {
         val dated = transactions.filter { it.parsedDate != null }
         val dayOfCycle = ChronoUnit.DAYS.between(cycle.getPeriodStart(0, today), today).toInt() + 1
@@ -40,7 +42,7 @@ object CyclePaceCalculator {
         if (closed.size < MIN_CLOSED_CYCLES) return null
 
         val avgExpenses = closed.map { (_, expenses) -> expenses.sumOf { -it.amount } }.average()
-        val threshold = FinancialAnalysis.oneOffThreshold(avgExpenses)
+        val threshold = oneOffThreshold ?: FinancialAnalysis.oneOffThreshold(avgExpenses)
         fun ordinary(list: List<Transaction>) = list.filter { -it.amount < threshold }
 
         val usual = closed.map { (start, expenses) ->

@@ -22,7 +22,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
+import com.appgestionesoldi.utils.CyclePace
+import com.appgestionesoldi.utils.CyclePaceCalculator
 import com.appgestionesoldi.utils.FinancialAnalysis
+import kotlinx.coroutines.flow.shareIn
 import com.appgestionesoldi.utils.FinancialReport
 import kotlinx.coroutines.flow.debounce
 import com.appgestionesoldi.widget.FinanceWidgets
@@ -81,17 +84,27 @@ class FinanceViewModel(
 
     val allCategories: Flow<List<Category>> = db.categoryDao().getAllCategories()
 
-    /** Analisi di bilancio sugli ultimi 12 cicli: statistiche, indici, consigli. */
-    val financialReport: Flow<FinancialReport> = cycle.flatMapLatest { currentCycle ->
-        db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-11))
-            .map { FinancialAnalysis.analyze(it, currentCycle) }
+    /**
+     * Analisi di bilancio e ritmo di spesa dalla stessa sottoscrizione: i 12 cicli chiusi più quello attuale.
+     * Il ritmo usa la stessa soglia di spesa straordinaria del report.
+     */
+    private val statistics: Flow<Pair<FinancialReport, CyclePace?>> = cycle.flatMapLatest { currentCycle ->
+        db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-12))
+            .map { transactions ->
+                val report = FinancialAnalysis.analyze(transactions, currentCycle, cyclesBack = 13)
+                val pace = CyclePaceCalculator.compute(
+                    transactions, currentCycle,
+                    oneOffThreshold = FinancialAnalysis.oneOffThreshold(report.avgExpenses),
+                )
+                report to pace
+            }
     }.flowOn(Dispatchers.Default)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    val financialReport: Flow<FinancialReport> = statistics.map { it.first }
 
     /** Ritmo di spesa del ciclo in corso rispetto al solito. */
-    val cyclePace: Flow<com.appgestionesoldi.utils.CyclePace?> = cycle.flatMapLatest { currentCycle ->
-        db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-11))
-            .map { com.appgestionesoldi.utils.CyclePaceCalculator.compute(it, currentCycle) }
-    }.flowOn(Dispatchers.Default)
+    val cyclePace: Flow<CyclePace?> = statistics.map { it.second }
 
     /** Uscite attese fino al prossimo stipendio e quanto resta da spendere. */
     val upcoming: Flow<UpcomingForecast> = cycle.flatMapLatest { c ->

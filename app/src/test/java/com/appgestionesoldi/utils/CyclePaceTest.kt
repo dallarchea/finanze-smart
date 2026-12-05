@@ -57,4 +57,36 @@ class CyclePaceTest {
         val txs = history(threeClosed.takeLast(2)) + tx(currentStart.plusDays(2), -120.0)
         assertNull(CyclePaceCalculator.compute(txs, cycle, today))
     }
+
+    @Test
+    fun `la soglia delle spese straordinarie puo essere quella del report`() {
+        val txs = history(threeClosed) + tx(currentStart.plusDays(2), -600.0)
+        // di suo la soglia e 500: -600 e straordinaria
+        assertEquals(0.0, CyclePaceCalculator.compute(txs, cycle, today)!!.spentSoFar, 0.01)
+        // con la soglia del report (piu alta) la stessa spesa e ordinaria
+        val pace = CyclePaceCalculator.compute(txs, cycle, today, oneOffThreshold = 1000.0)!!
+        assertEquals(600.0, pace.spentSoFar, 0.01)
+        assertEquals(PaceVerdict.FASTER, pace.verdict)
+    }
+
+    @Test
+    fun `stipendio il 31 con oggi a inizio marzo`() {
+        val c = FinanceCycle(salaryDay = 31)
+        val day = LocalDate.of(2026, 3, 2) // ciclo che parte il 28 febbraio
+        val starts = listOf(LocalDate.of(2025, 11, 30), LocalDate.of(2025, 12, 31), LocalDate.of(2026, 1, 31))
+        val pace = CyclePaceCalculator.compute(history(starts) + tx(LocalDate.of(2026, 2, 28), -50.0), c, day)!!
+        assertEquals(3, pace.dayOfCycle)
+        assertEquals(100.0, pace.usualSoFar, 0.01)
+        assertEquals(50.0, pace.spentSoFar, 0.01)
+    }
+
+    @Test
+    fun `ciclo attuale piu lungo dei precedenti`() {
+        val c = FinanceCycle(salaryDay = 28)
+        val day = LocalDate.of(2026, 1, 27) // giorno 31 del ciclo 28 dic - 27 gen; il precedente dura 30 giorni
+        val starts = listOf(LocalDate.of(2025, 9, 28), LocalDate.of(2025, 10, 28), LocalDate.of(2025, 11, 28))
+        val pace = CyclePaceCalculator.compute(history(starts), c, day)!!
+        assertEquals(31, pace.dayOfCycle)
+        assertEquals(400.0, pace.usualSoFar, 0.01)
+    }
 }

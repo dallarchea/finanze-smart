@@ -71,7 +71,7 @@ object ImportPlanner {
         }
 
         // 2. provvisori contro righe contabilizzate nuove
-        val rec = ProvisionalReconciler.reconcile(provisional, newBooked)
+        val rec = ProvisionalReconciler.reconcile(provisional, newBooked, coverage = rows)
         val walletUnmatched = existing.filter { it.source == Transaction.SOURCE_WALLET && it.parsedDate != null }.toMutableList()
         val toUpdate = mutableListOf<Transaction>()
         val toDelete = rec.removed.toMutableList()
@@ -83,7 +83,7 @@ object ImportPlanner {
             if (wallet != null) {
                 // lo stesso pagamento è arrivato anche da una notifica: resta la notifica confermata, il provvisorio si toglie
                 walletUnmatched.remove(wallet)
-                toUpdate += wallet.copy(source = Transaction.SOURCE_IMPORT)
+                toUpdate += confirmWallet(wallet, r)
                 toDelete += p
             } else {
                 toUpdate += p.copy(
@@ -102,7 +102,7 @@ object ImportPlanner {
             val wallet = findWallet(walletUnmatched, r)
             if (wallet != null) {
                 walletUnmatched.remove(wallet)
-                toUpdate += wallet.copy(source = Transaction.SOURCE_IMPORT)
+                toUpdate += confirmWallet(wallet, r)
                 walletConfirmed++
             } else toInsert += newTransaction(r, categorize, Transaction.SOURCE_IMPORT)
         }
@@ -132,6 +132,11 @@ object ImportPlanner {
     private fun newTransaction(r: ImportedRow, categorize: (ImportedRow) -> String, source: String) = Transaction(
         date = r.date, amount = r.amount, description = r.description,
         category = categorize(r), parsedDate = parseDate(r.date), source = source,
+    )
+
+    /** Data e descrizione diventano quelle della banca, così reimportando il file la riga si riconosce come già presente. */
+    private fun confirmWallet(wallet: Transaction, r: ImportedRow) = wallet.copy(
+        date = r.date, parsedDate = parseDate(r.date), description = r.description, source = Transaction.SOURCE_IMPORT,
     )
 
     /** La banca contabilizza il movimento fino a qualche giorno dopo la notifica. */

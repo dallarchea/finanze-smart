@@ -78,9 +78,20 @@ class ImportPlannerTest {
         val p = plan(listOf(wallet, prov), listOf(row(-5.0, 2, "PIZZERIA ROMA")))
         assertTrue(p.toInsert.isEmpty())
         assertEquals(listOf(prov), p.toDelete)
-        assertEquals(listOf(wallet.copy(source = Transaction.SOURCE_IMPORT)), p.toUpdate)
+        assertEquals(listOf(wallet.copy(source = Transaction.SOURCE_IMPORT, date = "02/12/2026", parsedDate = LocalDate.of(2026, 12, 2), description = "PIZZERIA ROMA")), p.toUpdate)
         val db = apply(listOf(wallet, prov), p)
         assertEquals(1, db.size)
+        val again = plan(db, listOf(row(-5.0, 2, "PIZZERIA ROMA")))
+        assertTrue(again.toInsert.isEmpty() && again.toUpdate.isEmpty() && again.toDelete.isEmpty())
+    }
+
+    @Test
+    fun `provvisorio annullato si toglie anche se il file non ha righe nuove oltre la finestra`() {
+        val pre = tx(-100.0, 1, "Q8", Transaction.SOURCE_PROVISIONAL, month = 11)
+        val old = tx(-20.0, 12, "Bar", Transaction.SOURCE_IMPORT, month = 11)
+        val p = plan(listOf(pre, old), listOf(row(-20.0, 12, "Bar", month = 11)))
+        assertEquals(listOf(pre), p.toDelete)
+        assertTrue(p.toInsert.isEmpty())
     }
 
     @Test
@@ -112,6 +123,9 @@ class ImportPlannerTest {
         assertTrue(p.toInsert.isEmpty())
         assertEquals(Transaction.SOURCE_IMPORT, p.toUpdate.single().source)
         assertEquals("1 già registrati dalle notifiche", p.message())
+        val db = apply(listOf(wallet), p)
+        val again = plan(db, listOf(row(-3.0, 3, "Bar Roma")))
+        assertTrue(again.toInsert.isEmpty() && again.toUpdate.isEmpty() && again.toDelete.isEmpty())
     }
 
     @Test

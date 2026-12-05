@@ -18,7 +18,12 @@ object ProvisionalReconciler {
     /** Giorni entro cui la banca contabilizza un movimento dopo la data del provvisorio. */
     const val BOOKING_DAYS = 5L
 
-    fun reconcile(provisional: List<Transaction>, rows: List<ImportedRow>): Reconciliation {
+    /**
+     * [rows]: righe tra cui cercare la conferma. [coverage]: tutte le righe del file, anche quelle già presenti,
+     * per sapere fin dove arriva il file (serve a togliere i provvisori annullati).
+     */
+    fun reconcile(provisional: List<Transaction>, rows: List<ImportedRow>, coverage: List<ImportedRow> = rows): Reconciliation {
+        val coverageDates = coverage.filter { !it.pending }.mapNotNull { parseDate(it.date) }
         val dated = rows.mapIndexedNotNull { i, r -> parseDate(r.date)?.let { Triple(i, r, it) } }
         val booked = dated.filter { !it.second.pending }
         val used = mutableSetOf<Int>()
@@ -52,7 +57,7 @@ object ProvisionalReconciler {
                 r.pending && d == start && kotlin.math.abs(r.amount - total) < 0.005 &&
                     r.description.trim().equals(p.description.trim(), ignoreCase = true)
             }
-            val fileCovers = booked.any { it.third.isAfter(start.plusDays(BOOKING_DAYS)) }
+            val fileCovers = coverageDates.any { it.isAfter(start.plusDays(BOOKING_DAYS)) }
             if (fileCovers && !stillPending) removed += p
         }
         return Reconciliation(confirmed, removed, rows.filterIndexed { i, _ -> i !in used })

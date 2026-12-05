@@ -272,6 +272,18 @@ class FinanceViewModel(
         viewModelScope.launch { settingsStore.setAutoRegisterHabitual(enabled) }
     }
 
+    suspend fun savedMapping(signature: String): com.appgestionesoldi.utils.ColumnMapping? = settingsStore.savedMapping(signature)
+
+    suspend fun saveMapping(signature: String, mapping: com.appgestionesoldi.utils.ColumnMapping) =
+        settingsStore.saveMapping(signature, mapping)
+
+    fun forgetMappings() {
+        viewModelScope.launch {
+            settingsStore.forgetMappings()
+            _messages.emit("Formati dimenticati")
+        }
+    }
+
     /** Salva i movimenti indicati in un CSV (separatore ";", si apre con Excel). */
     fun exportCsv(uri: android.net.Uri, transactions: List<Transaction>? = null) {
         viewModelScope.launch {

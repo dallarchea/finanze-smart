@@ -86,7 +86,9 @@ import com.appgestionesoldi.ui.screens.GoalsScreen
 import com.appgestionesoldi.ui.screens.SpeseScreen
 import com.appgestionesoldi.ui.theme.AppGestioneSoldiTheme
 import com.appgestionesoldi.ui.theme.ThemeMode
+import com.appgestionesoldi.utils.ColumnDetector
 import com.appgestionesoldi.utils.ColumnMapping
+import com.appgestionesoldi.utils.StatementTable
 import com.appgestionesoldi.utils.readStatement
 import com.appgestionesoldi.utils.toImportedRows
 import com.appgestionesoldi.utils.getFileName
@@ -198,8 +200,8 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
     val allCategories by viewModel.allCategories.collectAsState(initial = emptyList())
     val budgetSuggestions by viewModel.budgetSuggestions.collectAsState(initial = emptyList())
 
-    var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
-    var csvHeaders by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingTable by remember { mutableStateOf<StatementTable?>(null) }
+    var pendingGuess by remember { mutableStateOf<ColumnMapping?>(null) }
     var showAddChooser by remember { mutableStateOf(false) }
     var showAddForm by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -214,8 +216,20 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            csvHeaders = emptyList()
-            selectedFileUri = uri
+            scope.launch {
+                val table = readStatement(context, uri)
+                if (table == null || table.headers.isEmpty()) {
+                    snackbar.showSnackbar("Impossibile leggere il file. Usa un CSV o un Excel.")
+                    return@launch
+                }
+                val saved = viewModel.savedMapping(ColumnDetector.signature(table.headers))
+                if (saved != null) {
+                    viewModel.importRows(table.toImportedRows(saved))
+                } else {
+                    pendingGuess = ColumnDetector.detect(table.headers, table.rows).mapping
+                    pendingTable = table
+                }
+            }
         }
     }
     val launchImport = { filePicker.launch("*/*") }
@@ -341,6 +355,7 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                         autoRegisterHabitual = settings.autoRegisterHabitual,
                         onAutoRegisterHabitualChange = viewModel::setAutoRegisterHabitual,
                         onExportCsv = { uri -> viewModel.exportCsv(uri) },
+                        onForgetFormats = viewModel::forgetMappings,
                     )
                 }
             }
@@ -373,32 +388,16 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
         }
     }
 
-    selectedFileUri?.let { uri ->
-        LaunchedEffect(uri) {
-            csvHeaders = readStatement(context, uri)?.headers ?: emptyList()
-            if (csvHeaders.isEmpty()) {
-                selectedFileUri = null
-                snackbar.showSnackbar("Impossibile leggere il file. Usa un CSV o un Excel.")
-            }
-        }
+    pendingTable?.let { table ->
         CsvMappingDialog(
-            headers = csvHeaders,
-            onDismiss = { selectedFileUri = null },
-            onConfirm = { dateCol, amountCol, descCol, catCol ->
-                val headers = csvHeaders
-                selectedFileUri = null
+            table = table,
+            initial = pendingGuess,
+            onDismiss = { pendingTable = null },
+            onConfirm = { mapping ->
+                pendingTable = null
                 scope.launch {
-                    val table = readStatement(context, uri)
-                    val dateIdx = headers.indexOf(dateCol)
-                    val amountIdx = headers.indexOf(amountCol)
-                    val descIdx = headers.indexOf(descCol)
-                    val rows = if (table == null || dateIdx == -1 || amountIdx == -1 || descIdx == -1) {
-                        emptyList()
-                    } else {
-                        val catIdx = catCol?.let { headers.indexOf(it) }?.takeIf { it >= 0 }
-                        table.toImportedRows(ColumnMapping(dateIdx, amountIdx, descIdx, catIdx, null))
-                    }
-                    viewModel.importRows(rows)
+                    viewModel.saveMapping(ColumnDetector.signature(table.headers), mapping)
+                    viewModel.importRows(table.toImportedRows(mapping))
                 }
             }
         )

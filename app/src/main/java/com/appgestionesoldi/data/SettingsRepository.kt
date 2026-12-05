@@ -7,7 +7,10 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.appgestionesoldi.ui.theme.ThemeMode
+import com.appgestionesoldi.utils.ColumnMapping
+import com.appgestionesoldi.utils.StatementFormats
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -29,6 +32,9 @@ interface SettingsStore {
     suspend fun dismissPaymentTip()
     suspend fun setAppLock(enabled: Boolean) {}
     suspend fun setAutoRegisterHabitual(enabled: Boolean) {}
+    suspend fun savedMapping(signature: String): ColumnMapping? = null
+    suspend fun saveMapping(signature: String, mapping: ColumnMapping) {}
+    suspend fun forgetMappings() {}
 }
 
 class SettingsRepository(private val context: Context) : SettingsStore {
@@ -37,6 +43,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
     private val paymentTipKey = booleanPreferencesKey("payment_tip_dismissed")
     private val appLockKey = booleanPreferencesKey("app_lock")
     private val autoRegisterKey = booleanPreferencesKey("auto_register_habitual")
+    private val formatsKey = stringPreferencesKey("statement_formats")
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
@@ -66,5 +73,20 @@ class SettingsRepository(private val context: Context) : SettingsStore {
 
     override suspend fun setAutoRegisterHabitual(enabled: Boolean) {
         context.dataStore.edit { it[autoRegisterKey] = enabled }
+    }
+
+    override suspend fun savedMapping(signature: String): ColumnMapping? =
+        StatementFormats.decode(context.dataStore.data.first()[formatsKey])[signature]
+
+    override suspend fun saveMapping(signature: String, mapping: ColumnMapping) {
+        context.dataStore.edit { prefs ->
+            val all = StatementFormats.decode(prefs[formatsKey]).toMutableMap()
+            all[signature] = mapping
+            prefs[formatsKey] = StatementFormats.encode(all)
+        }
+    }
+
+    override suspend fun forgetMappings() {
+        context.dataStore.edit { it.remove(formatsKey) }
     }
 }

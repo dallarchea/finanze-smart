@@ -41,6 +41,19 @@ class ImportPlannerTest {
     }
 
     @Test
+    fun `messaggio al singolare e al plurale`() {
+        assertEquals("Importato 1 movimento", plan(emptyList(), listOf(row(-1.0, 5, "A"))).message())
+        assertEquals(
+            "Importati 2 movimenti",
+            plan(emptyList(), listOf(row(-1.0, 5, "A"), row(-2.0, 6, "B"))).message()
+        )
+        val one = plan(emptyList(), listOf(row(-1.0, 5, "A", pending = true)))
+        assertEquals("Importato 1 movimento · 1 provvisorio", one.message())
+        val two = plan(emptyList(), listOf(row(-1.0, 5, "A", pending = true), row(-2.0, 6, "B", pending = true)))
+        assertEquals("Importati 2 movimenti · 2 provvisori", two.message())
+    }
+
+    @Test
     fun `riga contabilizzata gia presente non conferma un provvisorio`() {
         val booked = tx(-1.2, 5, "Caffe", Transaction.SOURCE_IMPORT)
         val prov = tx(-1.2, 5, "Caffe diverso", Transaction.SOURCE_PROVISIONAL)

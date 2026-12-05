@@ -30,7 +30,7 @@ data class ImportPlan(
             else if (alreadyPresent > 0) add("$alreadyPresent già presenti")
         }
         val head = when {
-            toInsert.isNotEmpty() -> listOf("Importati ${toInsert.size} movimenti")
+            toInsert.isNotEmpty() -> listOf(if (toInsert.size == 1) "Importato 1 movimento" else "Importati ${toInsert.size} movimenti")
             extras.isEmpty() && walletConfirmed == 0 -> return "Tutti i movimenti erano già stati importati"
             else -> emptyList()
         }

@@ -31,5 +31,7 @@ data class Transaction(
         const val SOURCE_IMPORT = "import"
         const val SOURCE_MANUAL = "manual"
         const val SOURCE_WALLET = "wallet"
+        /** Riga dell'estratto conto non ancora contabilizzata dalla banca. */
+        const val SOURCE_PROVISIONAL = "provisional"
     }
 }

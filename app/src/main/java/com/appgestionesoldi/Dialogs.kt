@@ -396,7 +396,7 @@ fun AddTransactionForm(
 ) {
     // I movimenti dell'estratto conto si riconoscono da data, importo e descrizione quando reimporti il file:
     // si cambia solo la categoria, altrimenti tornerebbero doppi
-    val fromBank = initial?.source == Transaction.SOURCE_IMPORT
+    val fromBank = initial?.source == Transaction.SOURCE_IMPORT || initial?.source == Transaction.SOURCE_PROVISIONAL
     var isExpense by remember { mutableStateOf(initial?.let { it.amount < 0 } ?: true) }
     fun plain(v: Double) = v.toBigDecimal().setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString().replace('.', ',')
     // Il campo importo mostra quanto hai pagato in tutto; la quota degli altri si toglie al salvataggio

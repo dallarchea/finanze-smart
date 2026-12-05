@@ -87,6 +87,12 @@ class FinanceViewModel(
             .map { FinancialAnalysis.analyze(it, currentCycle) }
     }.flowOn(Dispatchers.Default)
 
+    /** Ritmo di spesa del ciclo in corso rispetto al solito. */
+    val cyclePace: Flow<com.appgestionesoldi.utils.CyclePace?> = cycle.flatMapLatest { currentCycle ->
+        db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-11))
+            .map { com.appgestionesoldi.utils.CyclePaceCalculator.compute(it, currentCycle) }
+    }.flowOn(Dispatchers.Default)
+
     /** Uscite attese fino al prossimo stipendio e quanto resta da spendere. */
     val upcoming: Flow<UpcomingForecast> = cycle.flatMapLatest { c ->
         combine(db.transactionDao().getTransactionsFrom(c.getPeriodStart(-6)), db.savingsGoalDao().observeAll()) { t, g ->

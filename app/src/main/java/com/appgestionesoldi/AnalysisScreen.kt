@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,17 +75,17 @@ private val Ink = Color(0xFF0A0A0A)
 fun AnalysisScreen(viewModel: FinanceViewModel) {
     val report by viewModel.financialReport.collectAsState(initial = null)
     val priceChanges by viewModel.priceChanges.collectAsState(initial = emptyList())
-    var months by remember { mutableStateOf(6) }
-    var showAllTips by remember { mutableStateOf(false) }
+    val forecast by viewModel.upcoming.collectAsState(initial = null)
+    val pace by viewModel.cyclePace.collectAsState(initial = null)
+    var tab by rememberSaveable { mutableStateOf(StatsTab.CURRENT) }
 
     val r = report
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (r == null) return@LazyColumn
-        if (!r.hasEnoughData) {
+    if (r == null) return
+    if (!r.hasEnoughData) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp)
+        ) {
             item {
                 FlatCard(Modifier.fillMaxWidth()) {
                     EmptyState(
@@ -94,9 +95,38 @@ fun AnalysisScreen(viewModel: FinanceViewModel) {
                     )
                 }
             }
-            return@LazyColumn
         }
+        return
+    }
 
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StatsTab.values().forEach { t ->
+                FilterChip(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) })
+            }
+        }
+        when (tab) {
+            StatsTab.CURRENT -> CurrentCycleTab(r, forecast, pace)
+            StatsTab.HISTORY -> HistoryTab(r, priceChanges)
+        }
+    }
+}
+
+private enum class StatsTab(val label: String) { CURRENT("Questo ciclo"), HISTORY("Ultimi mesi") }
+
+@Composable
+private fun HistoryTab(r: FinancialReport, priceChanges: List<com.appgestionesoldi.utils.PriceChange>) {
+    var months by remember { mutableStateOf(6) }
+    var showAllTips by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         item { DiagnosisCard(r) }
         item { KpiGrid(r) }
 
@@ -132,11 +162,6 @@ fun AnalysisScreen(viewModel: FinanceViewModel) {
 
         item { SectionHeader("Struttura delle spese") }
         item { StructureCard(r) }
-
-        if (r.categories.isNotEmpty()) {
-            item { SectionHeader("Categorie: questo ciclo vs media") }
-            item { CategoriesCard(r) }
-        }
 
         if (r.recurring.isNotEmpty()) {
             item { SectionHeader("Spese ricorrenti") }
@@ -319,7 +344,7 @@ private fun signed(v: Double) = (if (v < 0) "−" else "+") + euro(v)
 // --------------------------------------------------------------------------- Consigli
 
 @Composable
-private fun TipCard(tip: SavingTip) {
+internal fun TipCard(tip: SavingTip) {
     val finance = AppTheme.finance
     val (icon, tint) = when (tip.level) {
         TipLevel.WARNING -> Icons.Default.WarningAmber to finance.expense
@@ -465,7 +490,7 @@ private fun SplitRow(label: String, value: Double, target: Double, higherIsBette
 // --------------------------------------------------------------------------- Categorie, ricorrenti, esercenti
 
 @Composable
-private fun CategoriesCard(r: FinancialReport) {
+internal fun CategoriesCard(r: FinancialReport) {
     val finance = AppTheme.finance
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
@@ -486,6 +511,13 @@ private fun CategoriesCard(r: FinancialReport) {
                         if (c.current - c.currentOrdinary > 1) {
                             Text(
                                 "di cui ${euro(c.current - c.currentOrdinary)} straord.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (c.isOnlyExtraordinary) {
+                            Text(
+                                "straordinaria",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

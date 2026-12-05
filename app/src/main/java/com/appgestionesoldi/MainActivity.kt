@@ -92,7 +92,9 @@ import com.appgestionesoldi.utils.StatementTable
 import com.appgestionesoldi.utils.readStatement
 import com.appgestionesoldi.utils.toImportedRows
 import com.appgestionesoldi.utils.getFileName
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     /** App bloccata finché l'utente non si autentica (se il blocco è attivo). */
@@ -223,10 +225,11 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                     return@launch
                 }
                 val saved = viewModel.savedMapping(ColumnDetector.signature(table.headers))
-                if (saved != null) {
-                    viewModel.importRows(table.toImportedRows(saved))
+                val savedRows = saved?.let { withContext(Dispatchers.Default) { table.toImportedRows(it) } }
+                if (saved != null && !savedRows.isNullOrEmpty()) {
+                    viewModel.importRows(savedRows)
                 } else {
-                    pendingGuess = ColumnDetector.detect(table.headers, table.rows).mapping
+                    pendingGuess = saved ?: withContext(Dispatchers.Default) { ColumnDetector.detect(table.headers, table.rows).mapping }
                     pendingTable = table
                 }
             }
@@ -396,8 +399,9 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
             onConfirm = { mapping ->
                 pendingTable = null
                 scope.launch {
-                    viewModel.saveMapping(ColumnDetector.signature(table.headers), mapping)
-                    viewModel.importRows(table.toImportedRows(mapping))
+                    val rows = withContext(Dispatchers.Default) { table.toImportedRows(mapping) }
+                    if (rows.isNotEmpty()) viewModel.saveMapping(ColumnDetector.signature(table.headers), mapping)
+                    viewModel.importRows(rows)
                 }
             }
         )

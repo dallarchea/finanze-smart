@@ -645,8 +645,12 @@ fun CsvMappingDialog(
 ) {
     val columnCount = maxOf(table.headers.size, table.rows.maxOfOrNull { it.size } ?: 0)
     val labels = (0 until columnCount).map { i -> table.headers.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "Colonna ${i + 1}" }
-    fun example(col: Int?): String? =
-        col?.let { c -> table.rows.firstNotNullOfOrNull { it.getOrNull(c)?.trim()?.takeIf { v -> v.isNotEmpty() } } }
+    fun example(col: Int?, isAmount: Boolean = false): String? {
+        val raw = col?.let { c -> table.rows.firstNotNullOfOrNull { it.getOrNull(c)?.trim()?.takeIf { v -> v.isNotEmpty() } } }
+            ?: return null
+        // una cella numerica di Excel arriva come "-3.2": si mostra all'italiana
+        return if (isAmount && Regex("""[+-]?\d+\.\d{1,2}""").matches(raw)) "%.2f".format(java.util.Locale.ITALY, raw.toDouble()) else raw
+    }
 
     var date by remember(table) { mutableStateOf<Int?>(initial?.date ?: 0.takeIf { columnCount > 0 }) }
     var amount by remember(table) { mutableStateOf<Int?>(initial?.amount ?: 1.takeIf { columnCount > 1 }) }
@@ -667,7 +671,7 @@ fun CsvMappingDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 MappingDropdown("Data", labels, date, example(date), null) { date = it }
-                MappingDropdown("Importo", labels, amount, example(amount), null) { amount = it }
+                MappingDropdown("Importo", labels, amount, example(amount, isAmount = true), null) { amount = it }
                 MappingDropdown("Descrizione", labels, description, example(description), null) { description = it }
                 MappingDropdown("Categoria della banca (facoltativa)", labels, category, example(category), "Nessuna (automatica)") { category = it }
                 MappingDropdown("Stato (facoltativo)", labels, status, example(status), "Nessuno") { status = it }

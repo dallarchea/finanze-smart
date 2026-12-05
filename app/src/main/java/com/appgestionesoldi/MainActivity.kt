@@ -86,10 +86,10 @@ import com.appgestionesoldi.ui.screens.GoalsScreen
 import com.appgestionesoldi.ui.screens.SpeseScreen
 import com.appgestionesoldi.ui.theme.AppGestioneSoldiTheme
 import com.appgestionesoldi.ui.theme.ThemeMode
-import com.appgestionesoldi.utils.extractHeaders
+import com.appgestionesoldi.utils.ColumnMapping
+import com.appgestionesoldi.utils.readStatement
+import com.appgestionesoldi.utils.toImportedRows
 import com.appgestionesoldi.utils.getFileName
-import com.appgestionesoldi.utils.parseCsvData
-import com.appgestionesoldi.utils.parseExcelData
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -375,7 +375,7 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
 
     selectedFileUri?.let { uri ->
         LaunchedEffect(uri) {
-            csvHeaders = extractHeaders(context, uri)
+            csvHeaders = readStatement(context, uri)?.headers ?: emptyList()
             if (csvHeaders.isEmpty()) {
                 selectedFileUri = null
                 snackbar.showSnackbar("Impossibile leggere il file. Usa un CSV o un Excel.")
@@ -388,12 +388,15 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                 val headers = csvHeaders
                 selectedFileUri = null
                 scope.launch {
-                    val fileName = getFileName(context, uri)
-                    val isExcel = fileName.endsWith(".xls") || fileName.endsWith(".xlsx")
-                    val rows = if (isExcel) {
-                        parseExcelData(context, uri, dateCol, amountCol, descCol, catCol, headers)
+                    val table = readStatement(context, uri)
+                    val dateIdx = headers.indexOf(dateCol)
+                    val amountIdx = headers.indexOf(amountCol)
+                    val descIdx = headers.indexOf(descCol)
+                    val rows = if (table == null || dateIdx == -1 || amountIdx == -1 || descIdx == -1) {
+                        emptyList()
                     } else {
-                        parseCsvData(context, uri, dateCol, amountCol, descCol, catCol)
+                        val catIdx = catCol?.let { headers.indexOf(it) }?.takeIf { it >= 0 }
+                        table.toImportedRows(ColumnMapping(dateIdx, amountIdx, descIdx, catIdx, null))
                     }
                     viewModel.importRows(rows)
                 }

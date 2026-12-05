@@ -27,6 +27,28 @@ class ColumnDetectorTest {
     }
 
     @Test
+    fun `file corto con riga di totale e colonna saldo`() {
+        val headers = listOf("Data operazione", "Causale", "Movimento", "Saldo")
+        val rows = listOf(
+            listOf("28/11/2026", "Ottica Demo; occhiali", "-89,00", "910,00"),
+            listOf("27/11/2026", "Lavanderia Demo", "-15,00", "999,00"),
+            listOf("26/11/2026", "Ristorante Demo", "-35,50", "1.014,00"),
+            listOf("Saldo contabile", "", "", "1.049,50")
+        )
+        val result = ColumnDetector.detect(headers, rows)
+        assertEquals(ColumnMapping(date = 0, amount = 2, description = 1), result.mapping)
+        assertFalse(result.confident)
+    }
+
+    @Test
+    fun `saldo non e mai l importo se c e un altra colonna`() {
+        val headers = listOf("Data", "Saldo", "Descrizione", "Movimento")
+        val rows = (1..6).map { listOf("0$it/12/2026", "1.0$it,00", "Spesa numero $it", "-$it,5") }
+        val result = ColumnDetector.detect(headers, rows)
+        assertEquals(3, result.mapping?.amount)
+    }
+
+    @Test
     fun `csv con data iso e importo con punto`() {
         val headers = listOf("Booking date", "Amount", "Payee", "Reference")
         val rows = (1..6).map { listOf("2026-11-0$it", "-1$it.30", "Negozio Milano $it", "REF000$it") }

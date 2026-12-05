@@ -12,6 +12,7 @@ data class DetectedColumns(val mapping: ColumnMapping?, val confident: Boolean)
 
 object ColumnDetector {
     private const val THRESHOLD_NUM = 4
+    private const val LENIENT_NUM = 3
     private const val THRESHOLD_DEN = 5
     private val numberRegex = Regex("""^[+-]?€?[+-]?\d[\d.,]*€?$""")
     private val pendingMarkers = listOf("non contabilizz", "da contabilizzare", "in attesa", "pending", "autorizzat")
@@ -29,6 +30,13 @@ object ColumnDetector {
     private val statusHints = listOf("stato", "status", "contabilizz")
 
     fun detect(headers: List<String>, allRows: List<List<String>>): DetectedColumns {
+        val strict = detectAt(headers, allRows, THRESHOLD_NUM)
+        if (strict.mapping != null) return strict
+        // File corti con righe di totale: si riprova con una soglia piu bassa, ma il risultato non e sicuro.
+        return DetectedColumns(detectAt(headers, allRows, LENIENT_NUM).mapping, false)
+    }
+
+    private fun detectAt(headers: List<String>, allRows: List<List<String>>, thresholdNum: Int): DetectedColumns {
         val rows = allRows.take(SAMPLE_ROWS)
         val width = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
         val columns = (0 until width).map { c -> rows.map { it.getOrNull(c)?.trim().orEmpty() } }
@@ -38,7 +46,7 @@ object ColumnDetector {
         fun mostly(c: Int, test: (String) -> Boolean): Boolean {
             val cells = nonEmpty[c]
             if (cells.isEmpty()) return false
-            return cells.count(test) * THRESHOLD_DEN >= cells.size * THRESHOLD_NUM
+            return cells.count(test) * THRESHOLD_DEN >= cells.size * thresholdNum
         }
 
         val isDate = { s: String -> parseDate(s) != null }
@@ -50,7 +58,8 @@ object ColumnDetector {
             c != dateChoice?.first && mostly(c, isNumber) &&
                 nonEmpty[c].filter(isNumber).map { parseAmount(it) }.distinct().size >= 2
         }
-        val amountChoice = pick(amountCandidates, head, listOf("importo", "amount"))
+        val notBalance = amountCandidates.filterNot { head[it].contains("saldo") || head[it].contains("balance") }
+        val amountChoice = pick(notBalance.ifEmpty { amountCandidates }, head, listOf("importo", "amount"))
         val dateCol = dateChoice?.first
         val amountCol = amountChoice?.first
         if (dateCol == null || amountCol == null) return DetectedColumns(null, false)

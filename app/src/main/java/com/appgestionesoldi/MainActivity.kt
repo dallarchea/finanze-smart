@@ -229,7 +229,7 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                 if (saved != null && !savedRows.isNullOrEmpty()) {
                     viewModel.importRows(savedRows)
                 } else {
-                    pendingGuess = saved ?: withContext(Dispatchers.Default) { ColumnDetector.detect(table.headers, table.rows).mapping }
+                    pendingGuess = withContext(Dispatchers.Default) { ColumnDetector.detect(table.headers, table.rows).mapping }
                     pendingTable = table
                 }
             }

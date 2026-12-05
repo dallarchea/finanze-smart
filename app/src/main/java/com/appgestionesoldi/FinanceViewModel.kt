@@ -135,6 +135,7 @@ class FinanceViewModel(
                 }
         }
         PlannerAlerts.schedule(appContext)
+        com.appgestionesoldi.payments.ListenerWatchdog.schedule(appContext)
     }
 
     fun saveGoal(goal: SavingsGoal) {

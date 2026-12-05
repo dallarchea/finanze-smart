@@ -137,6 +137,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        com.appgestionesoldi.payments.PaymentListenerService.ensureConnected(this)
         if (lockEnabled && backgroundSince > 0 && SystemClock.elapsedRealtime() - backgroundSince > com.appgestionesoldi.security.AppLock.RELOCK_AFTER_MS) {
             locked.value = true
         }

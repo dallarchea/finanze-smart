@@ -63,7 +63,9 @@ import com.appgestionesoldi.utils.Categories
 import com.appgestionesoldi.payments.PaymentTipCard
 import com.appgestionesoldi.payments.PendingPaymentCard
 import com.appgestionesoldi.payments.rememberOpenPaymentDetectionSettings
+import com.appgestionesoldi.payments.PaymentStalledCard
 import com.appgestionesoldi.payments.rememberPaymentDetectionEnabled
+import com.appgestionesoldi.payments.rememberPaymentDetectionStalled
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -85,6 +87,7 @@ fun DashboardScreen(
     val settings by viewModel.settings.collectAsState()
     val upcoming by viewModel.upcoming.collectAsState(initial = null)
     val detectionEnabled = rememberPaymentDetectionEnabled()
+    val detectionStalled = rememberPaymentDetectionStalled()
     val openDetectionSettings = rememberOpenPaymentDetectionSettings()
 
     // Risparmi e giroconti spostano soldi tra i tuoi conti: non contano come entrate o spese
@@ -107,6 +110,10 @@ fun DashboardScreen(
                 onNext = { viewModel.changePeriod(1) },
                 onReset = { viewModel.resetPeriod() }
             )
+        }
+
+        if (detectionEnabled && detectionStalled) {
+            item { PaymentStalledCard() }
         }
 
         if (pending.isNotEmpty()) {

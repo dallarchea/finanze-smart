@@ -58,6 +58,10 @@ object DemoData {
         }
         add(today.minusMonths(7).withDayOfMonth(15), -540.0, "Assicurazione auto", "Trasporti")
         add(today.minusMonths(3).withDayOfMonth(2), 85.0, "Rimborso Amazon", "Shopping")
+        // una cena divisa con un amico, non ancora saldata
+        today.minusDays(2).let { d ->
+            tx += Transaction(date = d.format(fmt), amount = -32.0, description = "Pizzeria Bella Napoli", category = "Ristoranti", parsedDate = d, sharedAmount = 32.0, sharedWith = "Marco")
+        }
 
         val categories = listOf(
             "Entrate" to 0.0, "Spesa" to 380.0, "Ristoranti" to 150.0, "Affitto" to 0.0, "Bollette" to 0.0,

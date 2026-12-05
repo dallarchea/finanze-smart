@@ -36,8 +36,12 @@ data class CategoryTrend(
     /** Quota sulla spesa media mensile (0..1). */
     val share: Double,
 ) {
-    /** Variazione del ciclo attuale rispetto alla media, in percentuale. */
-    val deltaPercent: Int? get() = if (average > 1) ((currentOrdinary - average) / average * 100).roundToInt() else null
+    /** Nel ciclo attuale c'è solo spesa straordinaria: il confronto con la media non ha senso. */
+    val isOnlyExtraordinary: Boolean get() = current > 0.005 && currentOrdinary < 1.0
+
+    /** Variazione del ciclo attuale rispetto alla media, in percentuale. Nulla se la categoria ha solo spese straordinarie. */
+    val deltaPercent: Int? get() =
+        if (average > 1 && !isOnlyExtraordinary) ((currentOrdinary - average) / average * 100).roundToInt() else null
 }
 
 data class MerchantSpend(val name: String, val total: Double, val count: Int)
@@ -68,6 +72,8 @@ data class SavingTip(
     val body: String,
     /** Risparmio stimato in un anno seguendo il consiglio, se calcolabile. */
     val yearlySaving: Double? = null,
+    /** Riguarda il ciclo in corso (non la media storica). */
+    val aboutCurrentCycle: Boolean = false,
 )
 
 data class Diagnosis(val score: Int, val verdict: String, val summary: String)
@@ -343,6 +349,7 @@ object FinancialAnalysis {
                 TipLevel.WARNING, "Spese straordinarie nel ciclo",
                 "Questo ciclo include ${eur(total)} di uscite fuori dall'ordinario: $list. " +
                     "Per spese grandi e prevedibili conviene accantonare una quota ogni mese (${eur(total / 12)} al mese per un anno) invece di assorbirle tutte insieme.",
+                aboutCurrentCycle = true,
             )
         }
 
@@ -355,6 +362,7 @@ object FinancialAnalysis {
                     TipLevel.WARNING, "Questo ciclo sta correndo",
                     "Al ritmo attuale le spese ordinarie arriveranno a circa ${eur(ordinary)}, ${eur(ordinary - r.avgExpenses)} sopra la tua media mensile." +
                         (if (oneOffTotal > 0) " A queste si aggiungono le spese straordinarie." else ""),
+                    aboutCurrentCycle = true,
                 )
             }
         }
@@ -364,6 +372,7 @@ object FinancialAnalysis {
                     TipLevel.WARNING, "${c.name} sopra la media",
                     "In questo ciclo hai già speso ${eur(c.currentOrdinary)} in ${c.name}, contro una media di ${eur(c.average)} al mese (" +
                         (if (c.currentOrdinary > c.average * 3) "${(c.currentOrdinary / c.average).roundToInt()} volte tanto" else "+${c.deltaPercent}%") + ").",
+                    aboutCurrentCycle = true,
                 )
             }
 

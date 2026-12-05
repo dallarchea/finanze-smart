@@ -95,6 +95,24 @@ class FinancialAnalysisTest {
     }
 
     @Test
+    fun `categoria con sola spesa straordinaria`() {
+        val list = sample() + tx(LocalDate.of(2026, 12, 1), -9000.0, "Fattura impresa", "Casa")
+        val r = FinancialAnalysis.analyze(list, cycle, today = today)
+        val casa = r.categories.first { it.name == "Casa" }
+        assertTrue(casa.isOnlyExtraordinary)
+        assertNull(casa.deltaPercent)
+        assertTrue(!r.categories.first { it.name == "Ristoranti" }.isOnlyExtraordinary)
+    }
+
+    @Test
+    fun `consigli del ciclo marcati`() {
+        val r = FinancialAnalysis.analyze(sample(), cycle, today = today)
+        assertTrue(r.tips.first { it.title == "Ristoranti sopra la media" }.aboutCurrentCycle)
+        r.tips.filter { it.title == "Spese in calo" || it.title == "Ottimo tasso di risparmio" }
+            .forEach { assertTrue(!it.aboutCurrentCycle) }
+    }
+
+    @Test
     fun `nomi leggibili dalle descrizioni della banca`() {
         assertEquals("Esselunga Milano", FinancialAnalysis.prettyName("Effettuato il 27/05/2026 alle 10:11 mediante la carta XXXX presso ESSELUNGA MILANO"))
         assertEquals("Paypal Europe", FinancialAnalysis.prettyName("COD. DISP. 0125121142999888 NOME PayPal Europe"))

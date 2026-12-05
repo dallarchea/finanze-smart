@@ -60,13 +60,25 @@ class CyclePaceTest {
 
     @Test
     fun `la soglia delle spese straordinarie puo essere quella del report`() {
-        val txs = history(threeClosed) + tx(currentStart.plusDays(2), -600.0)
-        // di suo la soglia e 500: -600 e straordinaria
+        val txs = history(threeClosed) + tx(currentStart.plusDays(2), -900.0)
+        // di suo la soglia e 500: -900 e straordinaria
         assertEquals(0.0, CyclePaceCalculator.compute(txs, cycle, today)!!.spentSoFar, 0.01)
         // con la soglia del report (piu alta) la stessa spesa e ordinaria
         val pace = CyclePaceCalculator.compute(txs, cycle, today, oneOffThreshold = 1000.0)!!
-        assertEquals(600.0, pace.spentSoFar, 0.01)
+        assertEquals(900.0, pace.spentSoFar, 0.01)
         assertEquals(PaceVerdict.FASTER, pace.verdict)
+    }
+
+    @Test
+    fun `un affitto ricorrente sopra soglia conta come spesa ordinaria`() {
+        fun rent(d: LocalDate) =
+            Transaction(date = d.toString(), amount = -780.0, description = "Affitto", category = "Affitto", parsedDate = d)
+        val txs = history(threeClosed) + threeClosed.map { rent(it.plusDays(1)) } +
+            rent(currentStart.plusDays(1)) + tx(currentStart.plusDays(2), -120.0)
+        val pace = CyclePaceCalculator.compute(txs, cycle, today)!!
+        assertEquals(100.0 + 780.0, pace.usualSoFar, 0.01)
+        assertEquals(120.0 + 780.0, pace.spentSoFar, 0.01)
+        assertEquals(PaceVerdict.IN_LINE, pace.verdict)
     }
 
     @Test

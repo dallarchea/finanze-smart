@@ -95,11 +95,12 @@ class FinanceViewModel(
                 val pace = CyclePaceCalculator.compute(
                     transactions, currentCycle,
                     oneOffThreshold = FinancialAnalysis.oneOffThreshold(report.avgExpenses),
+                    categoryMonthlyAvg = report.categories.associate { it.name to it.average },
                 )
                 report to pace
             }
     }.flowOn(Dispatchers.Default)
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
 
     val financialReport: Flow<FinancialReport> = statistics.map { it.first }
 

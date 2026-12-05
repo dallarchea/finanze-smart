@@ -142,6 +142,13 @@ object FinancialAnalysis {
     /** Soglia oltre cui una singola uscita è straordinaria: 40% della spesa mensile media, almeno 500 €. */
     fun oneOffThreshold(avgExpenses: Double): Double = maxOf(500.0, avgExpenses * 0.4)
 
+    /**
+     * Una singola uscita è straordinaria se supera la soglia e non è abituale per la sua categoria
+     * (oltre il doppio di quanto ci si spende in media al mese): un affitto che torna ogni mese non lo è.
+     */
+    fun isOneOff(amountAbs: Double, threshold: Double, categoryMonthlyAvg: Double): Boolean =
+        amountAbs >= threshold && amountAbs > 2 * categoryMonthlyAvg
+
     fun analyze(
         transactions: List<Transaction>,
         cycle: FinanceCycle,
@@ -199,10 +206,12 @@ object FinancialAnalysis {
         val monthlyByCategory = closedExpenses.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { -it.amount } / n.coerceAtLeast(1) }
         val currentByCategory = currentExpenses.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { -it.amount } }
 
-        // Una singola uscita oltre il 40% della spesa mensile media (almeno 500 €) è straordinaria:
-        // la contiamo, ma non la usiamo per giudicare il ritmo di spesa del ciclo.
+        // Una singola uscita oltre il 40% della spesa mensile media (almeno 500 €) e fuori dall'abitudine
+        // della sua categoria è straordinaria: la contiamo, ma non la usiamo per giudicare il ritmo di spesa.
         val oneOffThreshold = oneOffThreshold(avgExpenses)
-        val (oneOffTx, ordinaryTx) = currentExpenses.partition { -it.amount >= oneOffThreshold }
+        val (oneOffTx, ordinaryTx) = currentExpenses.partition {
+            isOneOff(-it.amount, oneOffThreshold, monthlyByCategory[it.category] ?: 0.0)
+        }
         val ordinaryByCategory = ordinaryTx.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { -it.amount } }
         val oneOffs = oneOffTx.sortedBy { it.amount }.map { OneOffExpense(readableName(it), it.category, -it.amount, it.parsedDate!!) }
 

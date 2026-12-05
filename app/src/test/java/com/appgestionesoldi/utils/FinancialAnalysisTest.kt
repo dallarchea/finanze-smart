@@ -105,6 +105,22 @@ class FinancialAnalysisTest {
     }
 
     @Test
+    fun `un affitto ricorrente sopra soglia non e straordinario`() {
+        val list = mutableListOf<Transaction>()
+        for (month in 6..10) {
+            val d = LocalDate.of(2026, month, 28)
+            list += tx(d, 2000.0, "Accredito stipendio ACME", Categories.INCOME)
+            list += tx(d.plusDays(1), -780.0, "Affitto appartamento", "Affitto")
+            list += tx(d.plusDays(2), -200.0, "Esselunga", "Spesa")
+        }
+        list += tx(LocalDate.of(2026, 11, 29), -780.0, "Affitto appartamento", "Affitto")
+        // spesa media ~980 -> soglia 500; 780 e sopra soglia ma e l'affitto di ogni mese
+        val r = FinancialAnalysis.analyze(list, cycle, today = today)
+        assertTrue(r.oneOffs.isEmpty())
+        assertTrue(!r.categories.first { it.name == "Affitto" }.isOnlyExtraordinary)
+    }
+
+    @Test
     fun `consigli del ciclo marcati`() {
         val r = FinancialAnalysis.analyze(sample(), cycle, today = today)
         assertTrue(r.tips.first { it.title == "Ristoranti sopra la media" }.aboutCurrentCycle)

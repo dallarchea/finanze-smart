@@ -19,9 +19,12 @@ import com.appgestionesoldi.data.database.PendingPayment
 import com.appgestionesoldi.ui.formatEuro
 import com.appgestionesoldi.utils.Categorizer
 import com.appgestionesoldi.utils.DetectedPayment
+import com.appgestionesoldi.utils.PaymentDedup
 import com.appgestionesoldi.widget.FinanceWidgets
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 
 /**
@@ -33,27 +36,43 @@ object PaymentInbox {
     /** Stesso pagamento notificato da wallet e banca: lo consideriamo uno solo. */
     private const val DUPLICATE_WINDOW_MS = 15 * 60 * 1000L
 
-    suspend fun onDetected(context: Context, detected: DetectedPayment, now: Long = System.currentTimeMillis()) {
+    /**
+     * Banca e wallet notificano lo stesso pagamento nello stesso istante: senza questo
+     * lucchetto i due controlli dei doppioni girano in parallelo e nessuno vede l'altro.
+     */
+    private val detectLock = Mutex()
+
+    suspend fun onDetected(context: Context, detected: DetectedPayment, now: Long = System.currentTimeMillis()) =
+        detectLock.withLock { handleDetected(context, detected, now) }
+
+    private suspend fun handleDetected(context: Context, detected: DetectedPayment, now: Long) {
         val db = AppDatabase.getDatabase(context)
         val pendingDao = db.pendingPaymentDao()
 
         val recentPending = pendingDao.createdSince(now - DUPLICATE_WINDOW_MS)
-        if (recentPending.any { abs(it.amount - detected.amount) < 0.005 }) {
-            PaymentDebugLog.log(context, "  saltato: già in attesa un pagamento uguale (ultimi 15 min)")
+        val samePending = recentPending.firstOrNull { abs(it.amount - detected.amount) < 0.005 }
+        if (samePending != null) {
+            // La banca tronca il nome ("PLANET PI"), il wallet no ("PLANET PIZZA"): teniamo il più completo.
+            val betterName = PaymentDedup.moreComplete(samePending.merchant, detected.merchant)
+            if (betterName != null) {
+                val updated = samePending.copy(merchant = betterName, suggestedCategory = categorize(db, betterName, detected.amount))
+                pendingDao.update(updated)
+                PaymentDebugLog.log(context, "  unito a #${updated.id}: nome '${updated.merchant}', categoria=${updated.suggestedCategory}")
+                showPrompt(context, updated)
+                FinanceWidgets.refresh(context)
+            } else {
+                PaymentDebugLog.log(context, "  saltato: già in attesa #${samePending.id} con lo stesso importo (ultimi 15 min)")
+            }
             return
         }
         val today = LocalDate.now()
         val recentConfirmed = db.transactionDao().getBySourceBetween(Transaction.SOURCE_WALLET, today, today)
-        if (recentConfirmed.any { abs(it.amount - detected.amount) < 0.005 && it.description.equals(detected.merchant, ignoreCase = true) }) {
+        if (recentConfirmed.any { abs(it.amount - detected.amount) < 0.005 && PaymentDedup.sameMerchant(it.description, detected.merchant) }) {
             PaymentDebugLog.log(context, "  saltato: già registrato oggi")
             return
         }
 
-        val category = Categorizer.categorize(
-            detected.merchant, detected.amount, null,
-            db.categoryRuleDao().getAll(),
-            db.categoryDao().getAllOnce().map { it.name }
-        )
+        val category = categorize(db, detected.merchant, detected.amount)
         val pending = PendingPayment(
             amount = detected.amount,
             merchant = detected.merchant,
@@ -66,6 +85,12 @@ object PaymentInbox {
         showPrompt(context, pending.copy(id = id))
         FinanceWidgets.refresh(context)
     }
+
+    private suspend fun categorize(db: AppDatabase, merchant: String, amount: Double) = Categorizer.categorize(
+        merchant, amount, null,
+        db.categoryRuleDao().getAll(),
+        db.categoryDao().getAllOnce().map { it.name }
+    )
 
     suspend fun confirm(context: Context, id: Int, category: String? = null) {
         val db = AppDatabase.getDatabase(context)

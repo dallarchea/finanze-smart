@@ -124,6 +124,9 @@ object FinancialAnalysis {
 
     private const val SMALL_EXPENSE = 10.0
 
+    /** Soglia oltre cui una singola uscita è straordinaria: 40% della spesa mensile media, almeno 500 €. */
+    fun oneOffThreshold(avgExpenses: Double): Double = maxOf(500.0, avgExpenses * 0.4)
+
     fun analyze(
         transactions: List<Transaction>,
         cycle: FinanceCycle,
@@ -183,7 +186,7 @@ object FinancialAnalysis {
 
         // Una singola uscita oltre il 40% della spesa mensile media (almeno 500 €) è straordinaria:
         // la contiamo, ma non la usiamo per giudicare il ritmo di spesa del ciclo.
-        val oneOffThreshold = maxOf(500.0, avgExpenses * 0.4)
+        val oneOffThreshold = oneOffThreshold(avgExpenses)
         val (oneOffTx, ordinaryTx) = currentExpenses.partition { -it.amount >= oneOffThreshold }
         val ordinaryByCategory = ordinaryTx.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { -it.amount } }
         val oneOffs = oneOffTx.sortedBy { it.amount }.map { OneOffExpense(readableName(it), it.category, -it.amount, it.parsedDate!!) }

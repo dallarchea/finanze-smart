@@ -47,12 +47,12 @@ object AccountMatcher {
         accounts: List<Account>,
         others: List<Transaction>,
     ): String? {
+        if (abs(t.amount) <= AMOUNT_TOLERANCE) return null
         val byNumber = accounts.firstOrNull { a ->
             a.id != own.id && numberAppearsIn(a.number, t.description)
         }
         val counterpartAccount: Account? = byNumber ?: run {
             val date = t.parsedDate ?: return@run null
-            if (abs(t.amount) <= AMOUNT_TOLERANCE) return@run null
             fun dist(o: Transaction) = abs(ChronoUnit.DAYS.between(date, o.parsedDate!!))
             val match = others
                 .filter { o ->

@@ -75,12 +75,12 @@ class AccountMatcherTest {
         assertEquals(Categories.SAVINGS, AccountMatcher.transferCategory(out, main, listOf(main, acc), emptyList()))
     }
     @Test fun `controparte piu vicina e importo zero`() {
-        val inn = tx(34, 2, 50.0, "Bonifico", 20)
-        val far = tx(35, 1, -50.0, "Bonifico", 16)
-        val near = tx(36, 3, -50.0, "Bonifico", 19)
-        val third = Account(3, "", "Altro", Account.TYPE_MAIN)
-        assertEquals(Categories.TRANSFERS, AccountMatcher.transferCategory(inn, acc, listOf(main, acc, third), listOf(far, near)))
+        val out = tx(34, 1, -50.0, "Bonifico", 20)
+        val far = tx(35, 9, 50.0, "Bonifico", 16) // conto sconosciuto, 4 giorni
+        val near = tx(36, 2, 50.0, "Bonifico", 19) // accumulo, 1 giorno
+        assertEquals(Categories.SAVINGS, AccountMatcher.transferCategory(out, main, listOf(main, acc), listOf(far, near)))
         assertNull(AccountMatcher.transferCategory(tx(37, 2, 0.0, "x", 20), acc, listOf(main, acc), listOf(tx(38, 1, 0.0, "y", 20))))
+        assertNull(AccountMatcher.transferCategory(tx(39, 2, 0.0, "MIO 1000/00001234", 20), acc, listOf(main, acc), emptyList()))
     }
     @Test fun `interessi`() {
         assertTrue(AccountMatcher.isInterest("Liquidazione interessi-commissioni-spese"))

@@ -2,6 +2,7 @@ package com.appgestionesoldi.payments
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +52,8 @@ import com.appgestionesoldi.ui.formatEuro
 import com.appgestionesoldi.ui.formatSignedEuro
 import com.appgestionesoldi.ui.theme.AppTheme
 import com.appgestionesoldi.utils.Categories
+import com.appgestionesoldi.utils.ListenerStatus
+import kotlinx.coroutines.delay
 
 /** Stato dell'accesso alle notifiche, aggiornato ogni volta che si torna nell'app. */
 @Composable
@@ -65,6 +69,61 @@ fun rememberPaymentDetectionEnabled(): Boolean {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     return enabled
+}
+
+/**
+ * True se l'accesso alle notifiche è concesso ma il servizio non è collegato (il telefono lo ha fermato).
+ * Al ritorno nell'app prova a ricollegarlo e ricontrolla dopo qualche secondo.
+ */
+@Composable
+fun rememberPaymentDetectionStalled(): Boolean {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var stalled by remember { mutableStateOf(false) }
+    var check by remember { mutableStateOf(0) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                PaymentListenerService.ensureConnected(context)
+                check++
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(check) {
+        delay(4_000) // dà tempo ad Android di ricollegare il servizio
+        stalled = PaymentListenerService.status(context) == ListenerStatus.STALLED
+    }
+    return stalled
+}
+
+/** Avviso: il permesso c'è, ma il telefono ha fermato il servizio e i pagamenti non vengono registrati. */
+@Composable
+fun PaymentStalledCard() {
+    val context = LocalContext.current
+    FlatCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Rilevamento pagamenti fermo", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(
+                "Il telefono ha fermato il servizio che legge le notifiche, quindi i pagamenti non vengono registrati. " +
+                    "Su Xiaomi attiva \"Avvio automatico\", imposta il risparmio batteria su \"Nessuna restrizione\" " +
+                    "e blocca l'app nelle app recenti.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }) { Text("Impostazioni app") }
+                Button(onClick = { PaymentListenerService.ensureConnected(context) }) { Text("Riattiva") }
+            }
+        }
+    }
 }
 
 /** Chiede il permesso per le notifiche (Android 13+) e apre la schermata di sistema per l'accesso alle notifiche. */

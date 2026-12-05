@@ -10,6 +10,7 @@ import org.apache.poi.ss.usermodel.CellType
 import org.apache.poi.ss.usermodel.DataFormatter
 import org.apache.poi.ss.usermodel.DateUtil
 import org.apache.poi.ss.usermodel.WorkbookFactory
+import org.apache.poi.ss.usermodel.Sheet
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -32,7 +33,7 @@ fun getFileName(context: Context, uri: Uri): String {
 
 fun parseDate(dateStr: String): LocalDate? {
     val clean = dateStr.split(" ").firstOrNull()?.trim() ?: return null
-    val formats = listOf("dd/MM/yyyy", "dd/MM/yy", "yyyy-MM-dd", "MM/dd/yyyy", "d/M/yyyy", "dd-MM-yyyy", "dd-MMM-yyyy", "M/d/yy")
+    val formats = listOf("dd/MM/yyyy", "dd/MM/yy", "yyyy-MM-dd", "MM/dd/yyyy", "d/M/yyyy", "dd-MM-yyyy", "dd-MMM-yyyy", "M/d/yy", "dd.MM.yyyy", "d.M.yyyy")
     for (format in formats) {
         try {
             return LocalDate.parse(clean, DateTimeFormatter.ofPattern(format, Locale.US))
@@ -115,20 +116,7 @@ suspend fun readStatement(context: Context, uri: Uri): StatementTable? {
                 context.contentResolver.openInputStream(uri)?.use { stream ->
                     val workbook = WorkbookFactory.create(stream)
                     val sheet = workbook.getSheetAt(0)
-                    val formatter = DataFormatter()
-                    val rows = (0..sheet.lastRowNum).map { i ->
-                        sheet.getRow(i)?.let { row ->
-                            (0 until maxOf(row.lastCellNum.toInt(), 0)).map { j ->
-                                val cell = row.getCell(j)
-                                when {
-                                    cell == null -> ""
-                                    cell.cellType != CellType.STRING && DateUtil.isCellDateFormatted(cell) ->
-                                        SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(cell.dateCellValue)
-                                    else -> formatter.formatCellValue(cell).trim()
-                                }
-                            }
-                        } ?: emptyList()
-                    }
+                    val rows = sheetToRows(sheet)
                     workbook.close()
                     rows
                 }
@@ -144,5 +132,28 @@ suspend fun readStatement(context: Context, uri: Uri): StatementTable? {
             e.printStackTrace()
             null
         }
+    }
+}
+
+fun sheetToRows(sheet: Sheet): List<List<String>> {
+    val formatter = DataFormatter()
+    val evaluator = sheet.workbook.creationHelper.createFormulaEvaluator()
+    return (0..sheet.lastRowNum).map { i ->
+        sheet.getRow(i)?.let { row ->
+            (0 until maxOf(row.lastCellNum.toInt(), 0)).map { j ->
+                val cell = row.getCell(j)
+                if (cell == null) {
+                    ""
+                } else {
+                    val numeric = cell.cellType == CellType.NUMERIC ||
+                        (cell.cellType == CellType.FORMULA && cell.cachedFormulaResultType == CellType.NUMERIC)
+                    if (numeric && DateUtil.isCellDateFormatted(cell)) {
+                        SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(cell.dateCellValue)
+                    } else {
+                        try { formatter.formatCellValue(cell, evaluator).trim() } catch (e: Exception) { "" }
+                    }
+                }
+            }
+        } ?: emptyList()
     }
 }

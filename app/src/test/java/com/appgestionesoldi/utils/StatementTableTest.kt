@@ -35,6 +35,36 @@ class StatementTableTest {
     }
 
     @Test
+    fun `date con punti`() {
+        assertEquals(java.time.LocalDate.of(2026, 12, 5), parseDate("05.12.2026"))
+        assertEquals(java.time.LocalDate.of(2026, 12, 5), parseDate("5.12.2026"))
+    }
+
+    @Test
+    fun `excel con formule booleani e date`() {
+        val wb = org.apache.poi.xssf.usermodel.XSSFWorkbook()
+        val sheet = wb.createSheet()
+        val h = sheet.createRow(0)
+        listOf("Data", "Descrizione", "Importo", "Flag", "Calc").forEachIndexed { i, s -> h.createCell(i).setCellValue(s) }
+        val r = sheet.createRow(1)
+        val dateCell = r.createCell(0)
+        dateCell.setCellValue(java.time.LocalDate.of(2026, 12, 5))
+        val style = wb.createCellStyle()
+        style.dataFormat = wb.creationHelper.createDataFormat().getFormat("dd/mm/yyyy")
+        dateCell.cellStyle = style
+        r.createCell(1).setCellValue("Bar")
+        r.createCell(2).setCellValue(-2.5)
+        r.createCell(3).setCellValue(true)
+        r.createCell(4).cellFormula = "B2&\"x\""
+        wb.creationHelper.createFormulaEvaluator().evaluateAll()
+        val table = tableFromRows(sheetToRows(sheet))
+        wb.close()
+        assertEquals(1, table.rows.size)
+        assertEquals("05/12/2026", table.rows[0][0])
+        assertEquals("Barx", table.rows[0][4])
+    }
+
+    @Test
     fun `righe importate`() {
         val table = tableFromRows(
             listOf(

@@ -3,7 +3,6 @@ package com.appgestionesoldi.utils
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import com.github.doyaaaaaken.kotlincsv.dsl.csvReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.poi.ss.usermodel.CellType
@@ -33,13 +32,12 @@ fun getFileName(context: Context, uri: Uri): String {
 
 fun parseDate(dateStr: String): LocalDate? {
     val clean = dateStr.split(" ").firstOrNull()?.trim() ?: return null
-    val formats = listOf("dd/MM/yyyy", "dd/MM/yy", "yyyy-MM-dd", "MM/dd/yyyy", "d/M/yyyy", "dd-MM-yyyy", "dd-MMM-yyyy", "M/d/yy", "dd.MM.yyyy", "d.M.yyyy")
-    for (format in formats) {
+    for ((us, italy) in dateFormatters) {
         try {
-            return LocalDate.parse(clean, DateTimeFormatter.ofPattern(format, Locale.US))
+            return LocalDate.parse(clean, us)
         } catch (e: DateTimeParseException) {
             try {
-                return LocalDate.parse(clean, DateTimeFormatter.ofPattern(format, Locale.ITALY))
+                return LocalDate.parse(clean, italy)
             } catch (e2: DateTimeParseException) {
                 // try next format
             }
@@ -48,7 +46,13 @@ fun parseDate(dateStr: String): LocalDate? {
     return null
 }
 
-fun parseAmount(amountStr: String): Double {
+private val dateFormatters: List<Pair<DateTimeFormatter, DateTimeFormatter>> =
+    listOf("dd/MM/yyyy", "dd/MM/yy", "yyyy-MM-dd", "MM/dd/yyyy", "d/M/yyyy", "dd-MM-yyyy", "dd-MMM-yyyy", "M/d/yy", "dd.MM.yyyy", "d.M.yyyy")
+        .map { DateTimeFormatter.ofPattern(it, Locale.US) to DateTimeFormatter.ofPattern(it, Locale.ITALY) }
+
+fun parseAmount(amountStr: String): Double = parseAmountOrNull(amountStr) ?: 0.0
+
+fun parseAmountOrNull(amountStr: String): Double? {
     var clean = amountStr.replace("€", "").replace(" ", "").trim()
     if (clean.contains(",") && clean.indexOf(",") > clean.lastIndexOf(".")) {
         clean = clean.replace(".", "").replace(",", ".")
@@ -57,7 +61,7 @@ fun parseAmount(amountStr: String): Double {
     } else if (clean.contains(",")) {
         clean = clean.replace(",", ".")
     }
-    return clean.toDoubleOrNull() ?: 0.0
+    return clean.toDoubleOrNull()
 }
 
 fun findHeaderRowIndex(rows: List<List<String>>): Int {
@@ -97,14 +101,45 @@ fun StatementTable.toImportedRows(mapping: ColumnMapping): List<ImportedRow> {
     for (row in rows) {
         val date = row.getOrNull(mapping.date)?.trim() ?: ""
         val amountStr = row.getOrNull(mapping.amount)?.trim() ?: ""
-        if (date.isBlank() && amountStr.isBlank()) continue
         if (parseDate(date) == null) continue
+        val amount = parseAmountOrNull(amountStr) ?: continue
         val desc = row.getOrNull(mapping.description) ?: ""
         val cat = mapping.category?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotEmpty() }
         val status = mapping.status?.let { row.getOrNull(it) }
-        list.add(ImportedRow(date, parseAmount(amountStr), desc, cat, ColumnDetector.isPending(status)))
+        list.add(ImportedRow(date, amount, desc, cat, ColumnDetector.isPending(status)))
     }
     return list
+}
+
+/** Legge un CSV tollerando righe di larghezza diversa (preambolo, righe di totale); rispetta i campi fra virgolette. */
+fun parseCsvText(rawText: String): List<List<String>> {
+    val text = rawText.removePrefix("﻿")
+    val delimiter = detectDelimiter(text.lineSequence().take(20).toList())
+    val rows = mutableListOf<List<String>>()
+    var row = mutableListOf<String>()
+    val field = StringBuilder()
+    var inQuotes = false
+    var i = 0
+    fun endField() { row.add(field.toString()); field.setLength(0) }
+    fun endRow() { endField(); rows.add(row); row = mutableListOf() }
+    while (i < text.length) {
+        val c = text[i]
+        when {
+            inQuotes -> when {
+                c == '"' && text.getOrNull(i + 1) == '"' -> { field.append('"'); i++ }
+                c == '"' -> inQuotes = false
+                else -> field.append(c)
+            }
+            c == '"' && field.isEmpty() -> inQuotes = true
+            c == delimiter -> endField()
+            c == '\r' -> { if (text.getOrNull(i + 1) == '\n') i++; endRow() }
+            c == '\n' -> endRow()
+            else -> field.append(c)
+        }
+        i++
+    }
+    if (field.isNotEmpty() || row.isNotEmpty()) endRow()
+    return rows
 }
 
 suspend fun readStatement(context: Context, uri: Uri): StatementTable? {
@@ -122,9 +157,7 @@ suspend fun readStatement(context: Context, uri: Uri): StatementTable? {
                 }
             } else {
                 context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val text = stream.readBytes().toString(Charsets.UTF_8).removePrefix("\uFEFF")
-                    val delimiter = detectDelimiter(text.lineSequence().take(20).toList())
-                    csvReader { this.delimiter = delimiter }.readAll(text)
+                    parseCsvText(stream.readBytes().toString(Charsets.UTF_8))
                 }
             }
             raw?.takeIf { it.isNotEmpty() }?.let { tableFromRows(it) }?.takeIf { it.headers.isNotEmpty() }
@@ -148,7 +181,7 @@ fun sheetToRows(sheet: Sheet): List<List<String>> {
                     val numeric = cell.cellType == CellType.NUMERIC ||
                         (cell.cellType == CellType.FORMULA && cell.cachedFormulaResultType == CellType.NUMERIC)
                     if (numeric && DateUtil.isCellDateFormatted(cell)) {
-                        SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(cell.dateCellValue)
+                        SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(cell.dateCellValue)
                     } else {
                         try { formatter.formatCellValue(cell, evaluator).trim() } catch (e: Exception) { "" }
                     }

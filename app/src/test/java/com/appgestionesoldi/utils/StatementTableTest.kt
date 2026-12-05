@@ -65,6 +65,37 @@ class StatementTableTest {
     }
 
     @Test
+    fun `csv con preambolo e righe corte`() {
+        val text = "﻿I movimenti selezionati sono:\r\n" +
+            "Data;Operazione;Dettagli;Importo\r\n" +
+            "02/12/2026;Pagamento;\"Bar; Roma \"\"centro\"\"\";-2,50\r\n" +
+            "03/12/2026;Bonifico;Stipendio;1.234,56\r\n" +
+            ";;Saldo contabile\r\n"
+        val table = tableFromRows(parseCsvText(text))
+        assertEquals(listOf("Data", "Operazione", "Dettagli", "Importo"), table.headers)
+        val rows = table.toImportedRows(ColumnMapping(date = 0, amount = 3, description = 2))
+        assertEquals(2, rows.size)
+        assertEquals("Bar; Roma \"centro\"", rows[0].description)
+        assertEquals(-2.5, rows[0].amount, 0.0001)
+        assertEquals(1234.56, rows[1].amount, 0.0001)
+    }
+
+    @Test
+    fun `righe senza importo valido saltate`() {
+        val table = StatementTable(
+            listOf("Data", "Importo", "Descrizione"),
+            listOf(
+                listOf("01/12/2026", "", "Senza importo"),
+                listOf("02/12/2026", "n.d.", "Importo illeggibile"),
+                listOf("03/12/2026", "-5,00", "Valida"),
+            )
+        )
+        val rows = table.toImportedRows(ColumnMapping(0, 1, 2))
+        assertEquals(1, rows.size)
+        assertEquals("Valida", rows[0].description)
+    }
+
+    @Test
     fun `righe importate`() {
         val table = tableFromRows(
             listOf(

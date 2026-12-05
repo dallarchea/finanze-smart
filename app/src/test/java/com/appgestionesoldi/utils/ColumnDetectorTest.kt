@@ -63,6 +63,33 @@ class ColumnDetectorTest {
     }
 
     @Test
+    fun `colonna operazione non e lo stato`() {
+        val headers = listOf("Data", "Operazione", "Dettagli", "Importo")
+        val rows = (1..6).map {
+            listOf("0$it/12/2026", if (it % 2 == 0) "Addebito preautorizzato" else "Bonifico", "Negozio Numero $it Milano", "-$it,5")
+        }
+        val mapping = ColumnDetector.detect(headers, rows).mapping
+        assertNull(mapping?.status)
+    }
+
+    @Test
+    fun `stato senza intestazione se tutti i valori sono stati`() {
+        val headers = listOf("Data", "Colonna", "Dettagli", "Importo")
+        val rows = (1..6).map {
+            listOf("0$it/12/2026", if (it % 2 == 0) "Contabilizzato" else "In attesa", "Negozio Numero $it Milano", "-$it,5")
+        }
+        assertEquals(1, ColumnDetector.detect(headers, rows).mapping?.status)
+    }
+
+    @Test
+    fun `guarda al massimo 50 righe`() {
+        val headers = listOf("Data", "Importo", "Descrizione")
+        val good = (1..50).map { listOf("01/12/2026", "-$it,5", "Negozio $it") }
+        val junk = (1..200).map { listOf("non una data", "testo", "Negozio $it") }
+        assertEquals(ColumnMapping(0, 1, 2), ColumnDetector.detect(headers, good + junk).mapping)
+    }
+
+    @Test
     fun `isPending`() {
         assertTrue(ColumnDetector.isPending("NON CONTABILIZZATO"))
         assertTrue(ColumnDetector.isPending("In attesa"))

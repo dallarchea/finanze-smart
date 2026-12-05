@@ -24,7 +24,12 @@ object ColumnDetector {
     fun signature(headers: List<String>): String =
         headers.joinToString("|") { it.trim().lowercase().replace(Regex("""\s+"""), " ") }
 
-    fun detect(headers: List<String>, rows: List<List<String>>): DetectedColumns {
+    private const val SAMPLE_ROWS = 50
+    private val bookedMarkers = listOf("contabilizz", "eseguit", "completat", "booked")
+    private val statusHints = listOf("stato", "status", "contabilizz")
+
+    fun detect(headers: List<String>, allRows: List<List<String>>): DetectedColumns {
+        val rows = allRows.take(SAMPLE_ROWS)
         val width = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
         val columns = (0 until width).map { c -> rows.map { it.getOrNull(c)?.trim().orEmpty() } }
         val nonEmpty = columns.map { col -> col.filter { it.isNotEmpty() } }
@@ -58,9 +63,12 @@ object ColumnDetector {
         }
         category?.let { used.add(it) }
 
-        val status = (0 until width).firstOrNull { c ->
+        val looksLikeStatus = { s: String -> isPending(s) || bookedMarkers.any { s.lowercase().contains(it) } }
+        val statusCandidates = (0 until width).filter { c ->
             isTextual(c) && nonEmpty[c].distinct().size <= 5 && nonEmpty[c].any { isPending(it) }
         }
+        val status = statusCandidates.firstOrNull { c -> statusHints.any { head[c].contains(it) } }
+            ?: statusCandidates.firstOrNull { c -> nonEmpty[c].distinct().all(looksLikeStatus) }
         status?.let { used.add(it) }
 
         val description = (0 until width)

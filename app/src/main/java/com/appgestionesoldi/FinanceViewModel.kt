@@ -14,7 +14,8 @@ import com.appgestionesoldi.payments.PaymentInbox
 import com.appgestionesoldi.utils.Categories
 import com.appgestionesoldi.utils.Categorizer
 import com.appgestionesoldi.utils.ImportedRow
-import com.appgestionesoldi.utils.ProvisionalReconciler
+import com.appgestionesoldi.utils.ImportPlanner
+import androidx.room.withTransaction
 import com.appgestionesoldi.utils.parseDate
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -329,87 +330,18 @@ class FinanceViewModel(
             val categoryNames = db.categoryDao().getAllOnce().map { it.name }
             // Conteggio per chiave: due movimenti identici nello stesso file sono legittimi,
             // ma reimportando lo stesso file non vanno duplicati.
-            val saved = db.transactionDao().getAll()
-            // Provvisori: quelli contabilizzati nel file diventano il movimento vero, quelli annullati si tolgono
-            val reconciliation = ProvisionalReconciler.reconcile(saved, rows)
-            val confirmedProvisional = reconciliation.confirmed.map { (p, r) ->
-                // l'importo della banca è il totale: per una spesa divisa la tua quota resta il totale meno la parte degli altri
-                p.copy(
-                    date = r.date,
-                    parsedDate = parseDate(r.date),
-                    description = r.description,
-                    amount = if (r.amount < 0) r.amount + p.sharedAmount else r.amount,
-                    source = Transaction.SOURCE_IMPORT,
-                )
+            val plan = ImportPlanner.plan(db.transactionDao().getAll(), rows) {
+                Categorizer.categorize(it.description, it.amount, it.bankCategory, rules, categoryNames)
             }
-            val settled = (reconciliation.confirmed.map { it.first.id } + reconciliation.removed.map { it.id }).toSet()
-            val all = saved.filter { it.id !in settled }
-            val remainingRows = reconciliation.remainingRows
-            // Movimenti già registrati da una notifica (wallet o banca): la riga dell'estratto conto li conferma, non li duplica
-            val walletUnmatched = all.filter { it.source == Transaction.SOURCE_WALLET && it.parsedDate != null }.toMutableList()
-            val confirmedByBank = mutableListOf<Transaction>()
-            // per le spese divise l'estratto conto riporta il totale, non la tua quota
-            val existing = all
-                .groupingBy { dedupKey(it.parsedDate, com.appgestionesoldi.utils.MovementSearch.totalAmount(it), it.description) }
-                .eachCount().toMutableMap()
-
-            val fresh = remainingRows.mapNotNull { r ->
-                val parsed = parseDate(r.date)
-                val key = dedupKey(parsed, r.amount, r.description)
-                val already = existing[key] ?: 0
-                if (already > 0) {
-                    existing[key] = already - 1
-                    return@mapNotNull null
-                }
-                if (parsed != null) {
-                    // la banca contabilizza il movimento fino a qualche giorno dopo la notifica
-                    val match = walletUnmatched.firstOrNull {
-                        kotlin.math.abs(com.appgestionesoldi.utils.MovementSearch.totalAmount(it) - r.amount) < 0.005 &&
-                            !parsed.isBefore(it.parsedDate) && !parsed.isAfter(it.parsedDate!!.plusDays(4))
-                    }
-                    if (match != null) {
-                        // un provvisorio non conferma la notifica: resta "Notifica" finché arriva la riga contabilizzata
-                        if (!r.pending) {
-                            walletUnmatched.remove(match)
-                            confirmedByBank += match.copy(source = Transaction.SOURCE_IMPORT)
-                        }
-                        return@mapNotNull null
-                    }
-                }
-                Transaction(
-                    date = r.date,
-                    amount = r.amount,
-                    description = r.description,
-                    category = Categorizer.categorize(r.description, r.amount, r.bankCategory, rules, categoryNames),
-                    parsedDate = parsed,
-                    source = if (r.pending) Transaction.SOURCE_PROVISIONAL else Transaction.SOURCE_IMPORT
-                )
+            db.withTransaction {
+                ensureCategories(plan.toInsert.map { it.category }.toSet() - categoryNames.toSet())
+                plan.toDelete.forEach { db.transactionDao().delete(it) }
+                db.transactionDao().insertAll(plan.toInsert)
+                db.transactionDao().updateAll(plan.toUpdate)
             }
-            ensureCategories(fresh.map { it.category }.toSet() - categoryNames.toSet())
-            reconciliation.removed.forEach { db.transactionDao().delete(it) }
-            db.transactionDao().insertAll(fresh)
-            db.transactionDao().updateAll(confirmedByBank + confirmedProvisional)
-
-            val skipped = remainingRows.size - fresh.size
-            val provisionalNew = fresh.count { it.source == Transaction.SOURCE_PROVISIONAL }
-            val base = when {
-                fresh.isEmpty() && confirmedByBank.isEmpty() && confirmedProvisional.isEmpty() && reconciliation.removed.isEmpty() ->
-                    "Tutti i movimenti erano già stati importati"
-                confirmedByBank.isNotEmpty() -> "Importati ${fresh.size} movimenti · ${confirmedByBank.size} già registrati dalle notifiche"
-                skipped > 0 -> "Importati ${fresh.size} movimenti · $skipped già presenti"
-                else -> "Importati ${fresh.size} movimenti"
-            }
-            val extras = buildList {
-                if (provisionalNew > 0) add(if (provisionalNew == 1) "1 provvisorio" else "$provisionalNew provvisori")
-                if (confirmedProvisional.isNotEmpty()) add(if (confirmedProvisional.size == 1) "1 provvisorio confermato" else "${confirmedProvisional.size} provvisori confermati")
-                if (reconciliation.removed.isNotEmpty()) add(if (reconciliation.removed.size == 1) "1 provvisorio tolto" else "${reconciliation.removed.size} provvisori tolti")
-            }
-            _messages.emit((listOf(base) + extras).joinToString(" · "))
+            _messages.emit(plan.message())
         }
     }
-
-    private fun dedupKey(date: LocalDate?, amount: Double, description: String) =
-        "$date|${"%.2f".format(Locale.ROOT, amount)}|${description.trim().lowercase()}"
 
     private suspend fun ensureCategories(names: Set<String>) {
         names.filter { it.isNotBlank() }.forEach { db.categoryDao().insert(Category(name = it)) }

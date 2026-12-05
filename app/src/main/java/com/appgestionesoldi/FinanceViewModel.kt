@@ -81,7 +81,7 @@ class FinanceViewModel(
     val currentPeriodTransactions: Flow<List<Transaction>> = combine(_periodOffset, cycle) { offset, cycle ->
         Pair(cycle.getPeriodStart(offset), cycle.getPeriodEnd(offset))
     }.flatMapLatest { (start, end) ->
-        db.transactionDao().getTransactionsForPeriod(start, end)
+        db.transactionDao().getTransactionsForPeriod(Account.MAIN_ID, start, end)
     }
 
     val allCategories: Flow<List<Category>> = db.categoryDao().getAllCategories()
@@ -91,7 +91,7 @@ class FinanceViewModel(
      * Il ritmo usa la stessa soglia di spesa straordinaria del report.
      */
     private val statistics: Flow<Pair<FinancialReport, CyclePace?>> = cycle.flatMapLatest { currentCycle ->
-        db.transactionDao().getTransactionsFrom(currentCycle.getPeriodStart(-12))
+        db.transactionDao().getTransactionsFrom(Account.MAIN_ID, currentCycle.getPeriodStart(-12))
             .map { transactions ->
                 val report = FinancialAnalysis.analyze(transactions, currentCycle, cyclesBack = 13)
                 val pace = CyclePaceCalculator.compute(
@@ -111,19 +111,19 @@ class FinanceViewModel(
 
     /** Uscite attese fino al prossimo stipendio e quanto resta da spendere. */
     val upcoming: Flow<UpcomingForecast> = cycle.flatMapLatest { c ->
-        combine(db.transactionDao().getTransactionsFrom(c.getPeriodStart(-6)), db.savingsGoalDao().observeAll()) { t, g ->
+        combine(db.transactionDao().getTransactionsFrom(Account.MAIN_ID, c.getPeriodStart(-6)), db.savingsGoalDao().observeAll()) { t, g ->
             UpcomingPlanner.forecast(t, c, g)
         }
     }.flowOn(Dispatchers.Default)
 
     /** Pagamenti ricorrenti aumentati di recente. */
     val priceChanges: Flow<List<com.appgestionesoldi.utils.PriceChange>> = db.transactionDao()
-        .getTransactionsFrom(LocalDate.now().minusMonths(13))
+        .getTransactionsFrom(Account.MAIN_ID, LocalDate.now().minusMonths(13))
         .map { com.appgestionesoldi.utils.PriceChanges.detect(it) }
         .flowOn(Dispatchers.Default)
 
     /** Tutti i movimenti, dal più recente: per cercare oltre il ciclo in corso. */
-    val allTransactions: Flow<List<Transaction>> = db.transactionDao().observeAllNewestFirst()
+    val allTransactions: Flow<List<Transaction>> = db.transactionDao().observeAllNewestFirst(Account.MAIN_ID)
 
     /** Spese divise di cui aspetti ancora la quota degli altri. */
     val openCredits: Flow<List<Transaction>> = allTransactions.map { list -> list.filter { it.isOpenCredit } }

@@ -8,6 +8,7 @@ object Categories {
     const val SAVINGS = "Risparmi"
     const val TRANSFERS = "Giroconti"
     const val OTHER = "Altre Uscite"
+    const val INTEREST = "Interessi"
 
     /** Movimenti che spostano soldi tra i tuoi conti: non sono né entrate né spese. */
     val EXCLUDED = setOf(SAVINGS, TRANSFERS)
@@ -15,7 +16,7 @@ object Categories {
     val DEFAULTS = listOf(
         INCOME, "Spesa", "Ristoranti", "Casa", "Affitto", "Bollette", "Trasporti",
         "Shopping", "Tempo libero", "Abbonamenti", "Benessere", "Rate e prestiti",
-        "Contanti", "Tasse e commissioni", SAVINGS, TRANSFERS, OTHER
+        "Contanti", "Tasse e commissioni", SAVINGS, TRANSFERS, INTEREST, OTHER
     )
 
     fun isExcluded(category: String) = category in EXCLUDED

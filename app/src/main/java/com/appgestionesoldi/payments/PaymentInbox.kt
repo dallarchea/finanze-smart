@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.appgestionesoldi.MainActivity
 import com.appgestionesoldi.R
+import com.appgestionesoldi.Account
 import com.appgestionesoldi.Transaction
 import com.appgestionesoldi.data.SettingsRepository
 import com.appgestionesoldi.data.database.AppDatabase
@@ -83,7 +84,7 @@ object PaymentInbox {
         }
 
         val today = LocalDate.now()
-        val recentConfirmed = db.transactionDao().getBySourceBetween(Transaction.SOURCE_WALLET, today, today)
+        val recentConfirmed = db.transactionDao().getBySourceBetween(Account.MAIN_ID, Transaction.SOURCE_WALLET, today, today)
         val sameConfirmed = recentConfirmed.firstOrNull {
             abs(MovementSearch.totalAmount(it) - detected.amount) < 0.005 && PaymentDedup.sameMerchant(it.description, detected.merchant)
         }
@@ -101,7 +102,7 @@ object PaymentInbox {
         }
 
         val category = categorize(db, detected.merchant, detected.amount)
-        val history = db.transactionDao().getFrom(today.minusDays(365))
+        val history = db.transactionDao().getFrom(Account.MAIN_ID, today.minusDays(365))
         val unusual = SpendingHabits.unusualReason(detected.merchant, category, detected.amount, history, today)
         val autoEnabled = SettingsRepository(context).settings.first().autoRegisterHabitual
 

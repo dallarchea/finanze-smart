@@ -94,7 +94,8 @@ fun TransactionRow(transaction: Transaction, modifier: Modifier = Modifier, onCl
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${transaction.category} · ${transaction.date}" + when {
+                "${transaction.category} · ${transaction.date}" +
+                    (if (transaction.source == Transaction.SOURCE_PROVISIONAL) " · provvisorio" else "") + when {
                     transaction.sharedAmount <= 0 -> ""
                     transaction.isOpenCredit -> " · ${transaction.sharedWith ?: "altri"} ti deve ${com.appgestionesoldi.ui.formatEuro(transaction.sharedAmount)}"
                     else -> " · diviso"

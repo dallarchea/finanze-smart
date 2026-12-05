@@ -3,12 +3,13 @@ package com.appgestionesoldi.utils
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import com.github.doyaaaaaken.kotlincsv.dsl.csvReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.apache.poi.ss.usermodel.CellType
 import org.apache.poi.ss.usermodel.DataFormatter
 import org.apache.poi.ss.usermodel.DateUtil
 import org.apache.poi.ss.usermodel.WorkbookFactory
+import org.apache.poi.ss.usermodel.Sheet
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -31,13 +32,12 @@ fun getFileName(context: Context, uri: Uri): String {
 
 fun parseDate(dateStr: String): LocalDate? {
     val clean = dateStr.split(" ").firstOrNull()?.trim() ?: return null
-    val formats = listOf("dd/MM/yyyy", "dd/MM/yy", "yyyy-MM-dd", "MM/dd/yyyy", "d/M/yyyy", "dd-MM-yyyy", "dd-MMM-yyyy", "M/d/yy")
-    for (format in formats) {
+    for ((us, italy) in dateFormatters) {
         try {
-            return LocalDate.parse(clean, DateTimeFormatter.ofPattern(format, Locale.US))
+            return LocalDate.parse(clean, us)
         } catch (e: DateTimeParseException) {
             try {
-                return LocalDate.parse(clean, DateTimeFormatter.ofPattern(format, Locale.ITALY))
+                return LocalDate.parse(clean, italy)
             } catch (e2: DateTimeParseException) {
                 // try next format
             }
@@ -46,46 +46,13 @@ fun parseDate(dateStr: String): LocalDate? {
     return null
 }
 
-suspend fun parseCsvData(context: Context, uri: Uri, dateCol: String, amountCol: String, descCol: String, catCol: String?): List<ImportedRow> {
-    return withContext(Dispatchers.IO) {
-        val list = mutableListOf<ImportedRow>()
-        try {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val rows = csvReader().readAll(stream)
-                if (rows.isEmpty()) return@withContext emptyList()
+private val dateFormatters: List<Pair<DateTimeFormatter, DateTimeFormatter>> =
+    listOf("dd/MM/yyyy", "dd/MM/yy", "yyyy-MM-dd", "MM/dd/yyyy", "d/M/yyyy", "dd-MM-yyyy", "dd-MMM-yyyy", "M/d/yy", "dd.MM.yyyy", "d.M.yyyy")
+        .map { DateTimeFormatter.ofPattern(it, Locale.US) to DateTimeFormatter.ofPattern(it, Locale.ITALY) }
 
-                val headerIdx = findHeaderRowIndex(rows.take(50))
-                val headers = rows[headerIdx].mapIndexed { index, name -> if (name.isNotBlank()) name else "Colonna $index" }
+fun parseAmount(amountStr: String): Double = parseAmountOrNull(amountStr) ?: 0.0
 
-                val dateIdx = headers.indexOf(dateCol)
-                val amountIdx = headers.indexOf(amountCol)
-                val descIdx = headers.indexOf(descCol)
-                val catIdx = catCol?.let { headers.indexOf(it) } ?: -1
-
-                if (dateIdx == -1 || amountIdx == -1 || descIdx == -1) return@withContext emptyList()
-
-                for (i in (headerIdx + 1) until rows.size) {
-                    val row = rows[i]
-                    if (row.size <= maxOf(dateIdx, amountIdx, descIdx)) continue
-
-                    val date = row[dateIdx]
-                    val amountStr = row[amountIdx]
-
-                    if (date.isBlank() && amountStr.isBlank()) continue
-
-                    val amount = parseAmount(amountStr)
-                    val desc = row[descIdx]
-                    list.add(ImportedRow(date, amount, desc, row.getOrNull(catIdx)))
-                }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        list
-    }
-}
-
-fun parseAmount(amountStr: String): Double {
+fun parseAmountOrNull(amountStr: String): Double? {
     var clean = amountStr.replace("€", "").replace(" ", "").trim()
     if (clean.contains(",") && clean.indexOf(",") > clean.lastIndexOf(".")) {
         clean = clean.replace(".", "").replace(",", ".")
@@ -94,7 +61,7 @@ fun parseAmount(amountStr: String): Double {
     } else if (clean.contains(",")) {
         clean = clean.replace(",", ".")
     }
-    return clean.toDoubleOrNull() ?: 0.0
+    return clean.toDoubleOrNull()
 }
 
 fun findHeaderRowIndex(rows: List<List<String>>): Int {
@@ -112,95 +79,114 @@ fun findHeaderRowIndex(rows: List<List<String>>): Int {
     return 0
 }
 
-suspend fun parseExcelData(context: Context, uri: Uri, dateCol: String, amountCol: String, descCol: String, catCol: String?, headers: List<String>): List<ImportedRow> {
-    return withContext(Dispatchers.IO) {
-        val list = mutableListOf<ImportedRow>()
-        try {
-            val dateIdx = headers.indexOf(dateCol)
-            val amountIdx = headers.indexOf(amountCol)
-            val descIdx = headers.indexOf(descCol)
-            val catIdx = catCol?.let { headers.indexOf(it) } ?: -1
 
-            if (dateIdx == -1 || amountIdx == -1 || descIdx == -1) return@withContext emptyList()
+data class StatementTable(val headers: List<String>, val rows: List<List<String>>)
 
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val workbook = WorkbookFactory.create(stream)
-                val sheet = workbook.getSheetAt(0)
-                val formatter = DataFormatter()
-
-                val previewRows = (0..Math.min(50, sheet.lastRowNum)).map { i ->
-                    sheet.getRow(i)?.let { row ->
-                        (0 until row.lastCellNum).map { j ->
-                            row.getCell(j)?.let { formatter.formatCellValue(it) }?.trim() ?: ""
-                        }
-                    } ?: emptyList()
-                }
-                val headerIdx = findHeaderRowIndex(previewRows)
-
-                for (i in (headerIdx + 1)..sheet.lastRowNum) {
-                    val row = sheet.getRow(i) ?: continue
-
-                    val dateCell = row.getCell(dateIdx)
-                    val date = if (dateCell != null && DateUtil.isCellDateFormatted(dateCell)) {
-                        SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(dateCell.dateCellValue)
-                    } else {
-                        dateCell?.let { formatter.formatCellValue(it) } ?: ""
-                    }
-
-                    val amountCell = row.getCell(amountIdx)
-                    val amountStr = amountCell?.let { formatter.formatCellValue(it) } ?: "0"
-
-                    if (date.isBlank() && amountStr.isBlank()) continue
-
-                    val amount = parseAmount(amountStr)
-                    val desc = row.getCell(descIdx)?.let { formatter.formatCellValue(it) } ?: ""
-
-                    val bankCat = if (catIdx >= 0) row.getCell(catIdx)?.let { formatter.formatCellValue(it) }?.trim() else null
-                    list.add(ImportedRow(date, amount, desc, bankCat))
-                }
-                workbook.close()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        list
-    }
+fun detectDelimiter(firstLines: List<String>): Char {
+    val lines = firstLines.filter { it.isNotBlank() }
+    val candidates = listOf(';', ',', '\t')
+    return candidates.maxByOrNull { c -> lines.sumOf { l -> l.count { it == c } } }
+        ?.takeIf { c -> lines.any { l -> l.contains(c) } } ?: ','
 }
 
-suspend fun extractHeaders(context: Context, uri: Uri): List<String> {
+fun tableFromRows(raw: List<List<String>>): StatementTable {
+    if (raw.isEmpty()) return StatementTable(emptyList(), emptyList())
+    val headerIdx = findHeaderRowIndex(raw.take(50))
+    val headers = raw[headerIdx].mapIndexed { index, name -> if (name.isNotBlank()) name.trim() else "Colonna $index" }
+    return StatementTable(headers, raw.drop(headerIdx + 1))
+}
+
+fun StatementTable.toImportedRows(mapping: ColumnMapping): List<ImportedRow> {
+    val list = mutableListOf<ImportedRow>()
+    for (row in rows) {
+        val date = row.getOrNull(mapping.date)?.trim() ?: ""
+        val amountStr = row.getOrNull(mapping.amount)?.trim() ?: ""
+        if (parseDate(date) == null) continue
+        val amount = parseAmountOrNull(amountStr) ?: continue
+        val desc = row.getOrNull(mapping.description) ?: ""
+        val cat = mapping.category?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotEmpty() }
+        val status = mapping.status?.let { row.getOrNull(it) }
+        list.add(ImportedRow(date, amount, desc, cat, ColumnDetector.isPending(status)))
+    }
+    return list
+}
+
+/** Legge un CSV tollerando righe di larghezza diversa (preambolo, righe di totale); rispetta i campi fra virgolette. */
+fun parseCsvText(rawText: String): List<List<String>> {
+    val text = rawText.removePrefix("﻿")
+    val delimiter = detectDelimiter(text.lineSequence().take(20).toList())
+    val rows = mutableListOf<List<String>>()
+    var row = mutableListOf<String>()
+    val field = StringBuilder()
+    var inQuotes = false
+    var i = 0
+    fun endField() { row.add(field.toString()); field.setLength(0) }
+    fun endRow() { endField(); rows.add(row); row = mutableListOf() }
+    while (i < text.length) {
+        val c = text[i]
+        when {
+            inQuotes -> when {
+                c == '"' && text.getOrNull(i + 1) == '"' -> { field.append('"'); i++ }
+                c == '"' -> inQuotes = false
+                else -> field.append(c)
+            }
+            c == '"' && field.isEmpty() -> inQuotes = true
+            c == delimiter -> endField()
+            c == '\r' -> { if (text.getOrNull(i + 1) == '\n') i++; endRow() }
+            c == '\n' -> endRow()
+            else -> field.append(c)
+        }
+        i++
+    }
+    if (field.isNotEmpty() || row.isNotEmpty()) endRow()
+    return rows
+}
+
+suspend fun readStatement(context: Context, uri: Uri): StatementTable? {
     return withContext(Dispatchers.IO) {
         try {
             val fileName = getFileName(context, uri)
             val isExcel = fileName.endsWith(".xls") || fileName.endsWith(".xlsx")
-
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val previewRows = if (isExcel) {
+            val raw: List<List<String>>? = if (isExcel) {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
                     val workbook = WorkbookFactory.create(stream)
                     val sheet = workbook.getSheetAt(0)
-                    val formatter = DataFormatter()
-                    val rows = (0..Math.min(50, sheet.lastRowNum)).map { i ->
-                        sheet.getRow(i)?.let { row ->
-                            (0 until row.lastCellNum).map { j ->
-                                row.getCell(j)?.let { formatter.formatCellValue(it) }?.trim() ?: ""
-                            }
-                        } ?: emptyList()
-                    }
+                    val rows = sheetToRows(sheet)
                     workbook.close()
                     rows
-                } else {
-                    csvReader().readAll(stream).take(50)
                 }
-
-                if (previewRows.isNotEmpty()) {
-                    val headerIdx = findHeaderRowIndex(previewRows)
-                    previewRows[headerIdx].mapIndexed { index, name ->
-                        if (name.isNotBlank()) name else "Colonna $index"
-                    }
-                } else emptyList()
-            } ?: emptyList()
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    parseCsvText(stream.readBytes().toString(Charsets.UTF_8))
+                }
+            }
+            raw?.takeIf { it.isNotEmpty() }?.let { tableFromRows(it) }?.takeIf { it.headers.isNotEmpty() }
         } catch (e: Exception) {
             e.printStackTrace()
-            emptyList()
+            null
         }
+    }
+}
+
+fun sheetToRows(sheet: Sheet): List<List<String>> {
+    val formatter = DataFormatter()
+    val evaluator = sheet.workbook.creationHelper.createFormulaEvaluator()
+    return (0..sheet.lastRowNum).map { i ->
+        sheet.getRow(i)?.let { row ->
+            (0 until maxOf(row.lastCellNum.toInt(), 0)).map { j ->
+                val cell = row.getCell(j)
+                if (cell == null) {
+                    ""
+                } else {
+                    val numeric = cell.cellType == CellType.NUMERIC ||
+                        (cell.cellType == CellType.FORMULA && cell.cachedFormulaResultType == CellType.NUMERIC)
+                    if (numeric && DateUtil.isCellDateFormatted(cell)) {
+                        SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(cell.dateCellValue)
+                    } else {
+                        try { formatter.formatCellValue(cell, evaluator).trim() } catch (e: Exception) { "" }
+                    }
+                }
+            }
+        } ?: emptyList()
     }
 }

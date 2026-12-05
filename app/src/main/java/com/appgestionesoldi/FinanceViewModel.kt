@@ -14,6 +14,8 @@ import com.appgestionesoldi.payments.PaymentInbox
 import com.appgestionesoldi.utils.Categories
 import com.appgestionesoldi.utils.Categorizer
 import com.appgestionesoldi.utils.ImportedRow
+import com.appgestionesoldi.utils.ImportPlanner
+import androidx.room.withTransaction
 import com.appgestionesoldi.utils.parseDate
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -270,6 +272,18 @@ class FinanceViewModel(
         viewModelScope.launch { settingsStore.setAutoRegisterHabitual(enabled) }
     }
 
+    suspend fun savedMapping(signature: String): com.appgestionesoldi.utils.ColumnMapping? = settingsStore.savedMapping(signature)
+
+    suspend fun saveMapping(signature: String, mapping: com.appgestionesoldi.utils.ColumnMapping) =
+        settingsStore.saveMapping(signature, mapping)
+
+    fun forgetMappings() {
+        viewModelScope.launch {
+            settingsStore.forgetMappings()
+            _messages.emit("Formati dimenticati")
+        }
+    }
+
     /** Salva i movimenti indicati in un CSV (separatore ";", si apre con Excel). */
     fun exportCsv(uri: android.net.Uri, transactions: List<Transaction>? = null) {
         viewModelScope.launch {
@@ -328,61 +342,19 @@ class FinanceViewModel(
             val categoryNames = db.categoryDao().getAllOnce().map { it.name }
             // Conteggio per chiave: due movimenti identici nello stesso file sono legittimi,
             // ma reimportando lo stesso file non vanno duplicati.
-            val all = db.transactionDao().getAll()
-            // Movimenti già registrati da una notifica (wallet o banca): la riga dell'estratto conto li conferma, non li duplica
-            val walletUnmatched = all.filter { it.source == Transaction.SOURCE_WALLET && it.parsedDate != null }.toMutableList()
-            val confirmedByBank = mutableListOf<Transaction>()
-            // per le spese divise l'estratto conto riporta il totale, non la tua quota
-            val existing = all
-                .groupingBy { dedupKey(it.parsedDate, com.appgestionesoldi.utils.MovementSearch.totalAmount(it), it.description) }
-                .eachCount().toMutableMap()
-
-            val fresh = rows.mapNotNull { r ->
-                val parsed = parseDate(r.date)
-                val key = dedupKey(parsed, r.amount, r.description)
-                val already = existing[key] ?: 0
-                if (already > 0) {
-                    existing[key] = already - 1
-                    return@mapNotNull null
+            val plan = db.withTransaction {
+                val plan = ImportPlanner.plan(db.transactionDao().getAll(), rows) {
+                    Categorizer.categorize(it.description, it.amount, it.bankCategory, rules, categoryNames)
                 }
-                if (parsed != null) {
-                    // la banca contabilizza il movimento fino a qualche giorno dopo la notifica
-                    val match = walletUnmatched.firstOrNull {
-                        kotlin.math.abs(com.appgestionesoldi.utils.MovementSearch.totalAmount(it) - r.amount) < 0.005 &&
-                            !parsed.isBefore(it.parsedDate) && !parsed.isAfter(it.parsedDate!!.plusDays(4))
-                    }
-                    if (match != null) {
-                        walletUnmatched.remove(match)
-                        confirmedByBank += match.copy(source = Transaction.SOURCE_IMPORT)
-                        return@mapNotNull null
-                    }
-                }
-                Transaction(
-                    date = r.date,
-                    amount = r.amount,
-                    description = r.description,
-                    category = Categorizer.categorize(r.description, r.amount, r.bankCategory, rules, categoryNames),
-                    parsedDate = parsed
-                )
+                ensureCategories(plan.toInsert.map { it.category }.toSet() - categoryNames.toSet())
+                plan.toDelete.forEach { db.transactionDao().delete(it) }
+                db.transactionDao().insertAll(plan.toInsert)
+                db.transactionDao().updateAll(plan.toUpdate)
+                plan
             }
-            ensureCategories(fresh.map { it.category }.toSet() - categoryNames.toSet())
-            db.transactionDao().insertAll(fresh)
-            db.transactionDao().updateAll(confirmedByBank)
-
-            val skipped = rows.size - fresh.size
-            _messages.emit(
-                when {
-                    fresh.isEmpty() && confirmedByBank.isEmpty() -> "Tutti i movimenti erano già stati importati"
-                    confirmedByBank.isNotEmpty() -> "Importati ${fresh.size} movimenti · ${confirmedByBank.size} già registrati dalle notifiche"
-                    skipped > 0 -> "Importati ${fresh.size} movimenti · $skipped già presenti"
-                    else -> "Importati ${fresh.size} movimenti"
-                }
-            )
+            _messages.emit(plan.message())
         }
     }
-
-    private fun dedupKey(date: LocalDate?, amount: Double, description: String) =
-        "$date|${"%.2f".format(Locale.ROOT, amount)}|${description.trim().lowercase()}"
 
     private suspend fun ensureCategories(names: Set<String>) {
         names.filter { it.isNotBlank() }.forEach { db.categoryDao().insert(Category(name = it)) }

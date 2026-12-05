@@ -38,7 +38,7 @@
     </td>
     <td width="50%" valign="top">
       <h3>📲 Pagamenti registrati da soli</h3>
-      Legge le notifiche di <b>Google Wallet</b>, <b>Samsung Wallet</b> e <b>Intesa Sanpaolo</b>
+      Legge le notifiche di <b>Google Wallet</b>, <b>Samsung Wallet</b> e dell'<b>app della banca</b>
       (compreso l'accredito dello stipendio) e propone il movimento già compilato e
       categorizzato. Gli esercenti abituali vengono <b>registrati da soli</b>, con un tasto
       “Annulla” nella notifica; la doppia notifica banca + wallet diventa un solo movimento
@@ -70,7 +70,9 @@
     <td valign="top">
       <h3>🔐 Sicurezza e backup</h3>
       Blocco con <b>impronta o PIN</b>, backup completo in un file JSON da salvare dove vuoi
-      e ripristino in un tocco. Import dei movimenti da estratto conto (CSV/Excel).
+      e ripristino in un tocco. Import dell'estratto conto (CSV/Excel): le colonne vengono
+      <b>riconosciute dal contenuto</b> e ricordate per quel formato, i movimenti non ancora
+      contabilizzati entrano come <b>provvisori</b> e si confermano da soli col file successivo.
     </td>
   </tr>
   <tr>
@@ -136,7 +138,6 @@ Serve **JDK 17** e l'Android SDK (minSdk 26, targetSdk 35).
 ## In arrivo
 
 - [ ] Saldo reale del conto e previsione a fine ciclo
-- [ ] Import dell'estratto conto in un tocco, con mappatura delle colonne ricordata
 - [ ] Backup automatico settimanale
 - [ ] Più conti
 - [ ] Report mensile in PDF

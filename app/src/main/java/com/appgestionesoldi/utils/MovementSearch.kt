@@ -57,6 +57,7 @@ object CsvExport {
                 when (t.source) {
                     Transaction.SOURCE_WALLET -> "Notifica"
                     Transaction.SOURCE_MANUAL -> "Manuale"
+                    Transaction.SOURCE_PROVISIONAL -> "Provvisorio"
                     else -> "Estratto conto"
                 },
             ).joinToString(";") { cell(it) }).append("\r\n")

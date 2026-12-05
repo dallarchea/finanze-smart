@@ -27,6 +27,7 @@ data class ImportedRow(
     val amount: Double,
     val description: String,
     val bankCategory: String?,
+    val pending: Boolean = false,
 )
 
 object Categorizer {

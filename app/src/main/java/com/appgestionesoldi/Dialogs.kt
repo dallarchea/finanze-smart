@@ -68,6 +68,10 @@ import com.appgestionesoldi.utils.BudgetSuggestion
 import com.appgestionesoldi.utils.FinancialAnalysis.euro
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.appgestionesoldi.utils.ColumnMapping
+import com.appgestionesoldi.utils.StatementTable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import java.time.Instant
@@ -100,6 +104,7 @@ fun SettingsScreen(
     autoRegisterHabitual: Boolean = true,
     onAutoRegisterHabitualChange: (Boolean) -> Unit = {},
     onExportCsv: (android.net.Uri) -> Unit = {},
+    onForgetFormats: () -> Unit = {},
 ) {
     val csvLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")
@@ -219,6 +224,14 @@ fun SettingsScreen(
                 Icon(Icons.Default.UploadFile, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Esporta tutti i movimenti (CSV per Excel)")
+            }
+        }
+        item {
+            OutlinedButton(
+                onClick = onForgetFormats,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Dimentica i formati degli estratti conto")
             }
         }
         item {
@@ -396,7 +409,7 @@ fun AddTransactionForm(
 ) {
     // I movimenti dell'estratto conto si riconoscono da data, importo e descrizione quando reimporti il file:
     // si cambia solo la categoria, altrimenti tornerebbero doppi
-    val fromBank = initial?.source == Transaction.SOURCE_IMPORT
+    val fromBank = initial?.source == Transaction.SOURCE_IMPORT || initial?.source == Transaction.SOURCE_PROVISIONAL
     var isExpense by remember { mutableStateOf(initial?.let { it.amount < 0 } ?: true) }
     fun plain(v: Double) = v.toBigDecimal().setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString().replace('.', ',')
     // Il campo importo mostra quanto hai pagato in tutto; la quota degli altri si toglie al salvataggio
@@ -625,46 +638,65 @@ private fun SplitSection(
 
 @Composable
 fun CsvMappingDialog(
-    headers: List<String>,
+    table: StatementTable,
+    initial: ColumnMapping?,
     onDismiss: () -> Unit,
-    onConfirm: (date: String, amount: String, description: String, category: String?) -> Unit
+    onConfirm: (ColumnMapping) -> Unit
 ) {
-    fun guess(vararg keys: String, fallback: Int) =
-        headers.firstOrNull { h -> keys.any { h.contains(it, ignoreCase = true) } } ?: headers.getOrNull(fallback) ?: ""
-
-    var dateSelection by remember(headers) { mutableStateOf(guess("data", "date", fallback = 0)) }
-    var amountSelection by remember(headers) { mutableStateOf(guess("importo", "amount", "euro", fallback = 1)) }
-    var descSelection by remember(headers) { mutableStateOf(guess("dettagli", "descrizione", "description", "causale", fallback = 2)) }
-    val noCategory = "Nessuna (automatica)"
-    var catSelection by remember(headers) {
-        mutableStateOf(headers.firstOrNull { it.contains("categoria", ignoreCase = true) || it.contains("category", ignoreCase = true) } ?: noCategory)
+    val columnCount = maxOf(table.headers.size, table.rows.maxOfOrNull { it.size } ?: 0)
+    val labels = (0 until columnCount).map { i -> table.headers.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "Colonna ${i + 1}" }
+    fun example(col: Int?, isAmount: Boolean = false): String? {
+        val raw = col?.let { c -> table.rows.firstNotNullOfOrNull { it.getOrNull(c)?.trim()?.takeIf { v -> v.isNotEmpty() } } }
+            ?: return null
+        // una cella numerica di Excel arriva come "-3.2": si mostra all'italiana
+        return if (isAmount && Regex("""[+-]?\d+\.\d{1,2}""").matches(raw)) "%.2f".format(java.util.Locale.ITALY, raw.toDouble()) else raw
     }
+
+    var date by remember(table) { mutableStateOf<Int?>(initial?.date ?: 0.takeIf { columnCount > 0 }) }
+    var amount by remember(table) { mutableStateOf<Int?>(initial?.amount ?: 1.takeIf { columnCount > 1 }) }
+    var description by remember(table) { mutableStateOf<Int?>(initial?.description ?: 2.takeIf { columnCount > 2 }) }
+    var category by remember(table) { mutableStateOf(initial?.category) }
+    var status by remember(table) { mutableStateOf(initial?.status) }
+    val required = listOf(date, amount, description)
+    val valid = required.all { it != null } && required.toSet().size == 3
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Colonne del file") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (headers.isEmpty()) {
-                    Text("Lettura del file in corso…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Text("Indica quali colonne contengono data, importo e descrizione.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    MappingDropdown("Data", headers, dateSelection) { dateSelection = it }
-                    MappingDropdown("Importo", headers, amountSelection) { amountSelection = it }
-                    MappingDropdown("Descrizione", headers, descSelection) { descSelection = it }
-                    MappingDropdown("Categoria della banca (facoltativa)", listOf(noCategory) + headers, catSelection) { catSelection = it }
-                }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    if (initial != null) "L'app le ha riconosciute dal contenuto: controlla e importa."
+                    else "Indica quali colonne contengono data, importo e descrizione.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                MappingDropdown("Data", labels, date, example(date), null) { date = it }
+                MappingDropdown("Importo", labels, amount, example(amount, isAmount = true), null) { amount = it }
+                MappingDropdown("Descrizione", labels, description, example(description), null) { description = it }
+                MappingDropdown("Categoria della banca (facoltativa)", labels, category, example(category), "Nessuna (automatica)") { category = it }
+                MappingDropdown("Stato (facoltativo)", labels, status, example(status), "Nessuno") { status = it }
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(dateSelection, amountSelection, descSelection, catSelection.takeIf { it != noCategory }) }, enabled = headers.isNotEmpty()) { Text("Importa") }
+            Button(
+                onClick = { onConfirm(ColumnMapping(date!!, amount!!, description!!, category, status)) },
+                enabled = valid
+            ) { Text("Importa") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
     )
 }
 
+/** Menu a tendina sulle colonne (per posizione); [noneLabel] != null rende la colonna facoltativa. */
 @Composable
-private fun MappingDropdown(label: String, options: List<String>, selected: String, onSelectionChanged: (String) -> Unit) {
+private fun MappingDropdown(
+    label: String,
+    options: List<String>,
+    selected: Int?,
+    example: String?,
+    noneLabel: String?,
+    onSelectionChanged: (Int?) -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
     Column {
         Text(label, style = MaterialTheme.typography.labelMedium)
@@ -675,14 +707,25 @@ private fun MappingDropdown(label: String, options: List<String>, selected: Stri
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(selected.ifEmpty { "Seleziona…" }, modifier = Modifier.weight(1f))
+                Text(selected?.let { options.getOrNull(it) } ?: noneLabel ?: "Seleziona…", modifier = Modifier.weight(1f))
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                options.forEach { option ->
-                    DropdownMenuItem(text = { Text(option) }, onClick = { onSelectionChanged(option); expanded = false })
+                if (noneLabel != null) {
+                    DropdownMenuItem(text = { Text(noneLabel) }, onClick = { onSelectionChanged(null); expanded = false })
+                }
+                options.forEachIndexed { index, option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { onSelectionChanged(index); expanded = false })
                 }
             }
+        }
+        if (example != null) {
+            Text(
+                "es. $example",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+            )
         }
     }
 }

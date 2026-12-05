@@ -84,6 +84,7 @@ fun DashboardScreen(
     val allCategories by viewModel.allCategories.collectAsState(initial = emptyList())
     var openCategory by remember { mutableStateOf<String?>(null) }
     val pending by viewModel.pendingPayments.collectAsState(initial = emptyList())
+    val openCredits by viewModel.openCredits.collectAsState(initial = emptyList())
     val settings by viewModel.settings.collectAsState()
     val upcoming by viewModel.upcoming.collectAsState(initial = null)
     val detectionEnabled = rememberPaymentDetectionEnabled()
@@ -128,6 +129,13 @@ fun DashboardScreen(
             }
         } else if (!detectionEnabled && !settings.paymentTipDismissed) {
             item { PaymentTipCard(onEnable = openDetectionSettings, onDismiss = viewModel::dismissPaymentTip) }
+        }
+
+        if (openCredits.isNotEmpty()) {
+            item { SectionHeader("Ti devono · ${com.appgestionesoldi.ui.formatEuro(openCredits.sumOf { it.sharedAmount })}") }
+            items(openCredits, key = { "credit-${it.id}" }) { t ->
+                CreditRow(t, onSettle = { viewModel.settleCredit(t) })
+            }
         }
 
         item { BalanceHero(income = income, expenses = expenses, saved = saved) }
@@ -400,4 +408,29 @@ private fun buildInsights(
     if (over.isNotEmpty()) list += "Budget superato in: ${over.joinToString(", ")}."
 
     return list
+}
+
+/** Una spesa divisa di cui aspetti la quota: "Mario ti deve 8,25 € · Planet Pizza". */
+@Composable
+private fun CreditRow(t: com.appgestionesoldi.Transaction, onSettle: () -> Unit) {
+    com.appgestionesoldi.ui.components.FlatCard(Modifier.fillMaxWidth()) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                Text(
+                    "${t.sharedWith ?: "Qualcuno"} ti deve ${com.appgestionesoldi.ui.formatEuro(t.sharedAmount)}",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    "${t.description} · ${t.date}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            androidx.compose.material3.TextButton(onClick = onSettle) { Text("Saldato") }
+        }
+    }
 }

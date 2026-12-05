@@ -316,7 +316,8 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                     )
                 }
                 composable(Tab.MOVEMENTS.route) {
-                    SpeseScreen(viewModel, currentPeriodTransactions, cycle.currentPeriodLabel(periodOffset))
+                    val allTransactions by viewModel.allTransactions.collectAsState(initial = emptyList())
+                    SpeseScreen(viewModel, currentPeriodTransactions, cycle.currentPeriodLabel(periodOffset), allTransactions)
                 }
                 composable(Tab.GOALS.route) { GoalsScreen(viewModel) }
                 composable(Tab.ANALYSIS.route) { AnalysisScreen(viewModel) }
@@ -337,6 +338,9 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                         onRestoreBackup = viewModel::restoreBackup,
                         appLock = settings.appLock,
                         onAppLockChange = viewModel::setAppLock,
+                        autoRegisterHabitual = settings.autoRegisterHabitual,
+                        onAutoRegisterHabitualChange = viewModel::setAutoRegisterHabitual,
+                        onExportCsv = { uri -> viewModel.exportCsv(uri) },
                     )
                 }
             }
@@ -359,8 +363,8 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
         ) {
             AddTransactionForm(
                 categories = allCategories,
-                onSave = { desc, amount, cat, date ->
-                    viewModel.addManualTransaction(desc, amount, cat, date)
+                onSave = { desc, amount, cat, date, shared, sharedWith ->
+                    viewModel.addManualTransaction(desc, amount, cat, date, shared, sharedWith)
                     showAddForm = false
                     scope.launch { snackbar.showSnackbar("Movimento salvato") }
                 },

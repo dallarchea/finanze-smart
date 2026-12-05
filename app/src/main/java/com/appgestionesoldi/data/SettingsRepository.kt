@@ -18,6 +18,8 @@ data class AppSettings(
     val paymentTipDismissed: Boolean = false,
     /** Chiede impronta, volto o PIN del telefono per aprire l'app. */
     val appLock: Boolean = false,
+    /** Registra senza chiedere i pagamenti agli esercenti abituali (con "Annulla" nella notifica). */
+    val autoRegisterHabitual: Boolean = true,
 )
 
 interface SettingsStore {
@@ -26,6 +28,7 @@ interface SettingsStore {
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun dismissPaymentTip()
     suspend fun setAppLock(enabled: Boolean) {}
+    suspend fun setAutoRegisterHabitual(enabled: Boolean) {}
 }
 
 class SettingsRepository(private val context: Context) : SettingsStore {
@@ -33,6 +36,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val paymentTipKey = booleanPreferencesKey("payment_tip_dismissed")
     private val appLockKey = booleanPreferencesKey("app_lock")
+    private val autoRegisterKey = booleanPreferencesKey("auto_register_habitual")
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
@@ -40,6 +44,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
             themeMode = prefs[themeModeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
             paymentTipDismissed = prefs[paymentTipKey] ?: false,
             appLock = prefs[appLockKey] ?: false,
+            autoRegisterHabitual = prefs[autoRegisterKey] ?: true,
         )
     }
 
@@ -57,5 +62,9 @@ class SettingsRepository(private val context: Context) : SettingsStore {
 
     override suspend fun setAppLock(enabled: Boolean) {
         context.dataStore.edit { it[appLockKey] = enabled }
+    }
+
+    override suspend fun setAutoRegisterHabitual(enabled: Boolean) {
+        context.dataStore.edit { it[autoRegisterKey] = enabled }
     }
 }

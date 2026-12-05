@@ -97,7 +97,13 @@ fun SettingsScreen(
     onRestoreBackup: (org.json.JSONObject, com.appgestionesoldi.data.BackupSummary) -> Unit = { _, _ -> },
     appLock: Boolean = false,
     onAppLockChange: (Boolean) -> Unit = {},
+    autoRegisterHabitual: Boolean = true,
+    onAutoRegisterHabitualChange: (Boolean) -> Unit = {},
+    onExportCsv: (android.net.Uri) -> Unit = {},
 ) {
+    val csvLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> if (uri != null) onExportCsv(uri) }
     var showSuggestions by remember { mutableStateOf(false) }
     var salaryText by remember(salaryDay) { mutableStateOf(salaryDay.toString()) }
     var newCategory by remember { mutableStateOf("") }
@@ -119,6 +125,22 @@ fun SettingsScreen(
                 enabled = rememberPaymentDetectionEnabled(),
                 onOpenSettings = rememberOpenPaymentDetectionSettings()
             )
+        }
+        item {
+            FlatCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Registra in automatico gli esercenti abituali", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Dove paghi spesso (almeno 3 volte in 4 mesi) il pagamento viene registrato senza chiedere, con \"Annulla\" nella notifica. Le spese insolite chiedono sempre conferma.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    androidx.compose.material3.Switch(checked = autoRegisterHabitual, onCheckedChange = onAutoRegisterHabitualChange)
+                }
+            }
         }
 
         item { SectionHeader("Widget nella Home") }
@@ -189,6 +211,16 @@ fun SettingsScreen(
 
         item { SectionHeader("Dati") }
         item(key = "backup") { BackupSettings(onExport, onRestoreBackup) }
+        item {
+            OutlinedButton(
+                onClick = { csvLauncher.launch(com.appgestionesoldi.utils.CsvExport.suggestedFileName()) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.UploadFile, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Esporta tutti i movimenti (CSV per Excel)")
+            }
+        }
         item {
             OutlinedButton(
                 onClick = onDeleteAll,
@@ -355,7 +387,8 @@ private fun ActionRow(icon: ImageVector, title: String, subtitle: String, onClic
 @Composable
 fun AddTransactionForm(
     categories: List<Category>,
-    onSave: (description: String, amount: Double, category: String, date: LocalDate) -> Unit,
+    /** [amount]: la tua quota con segno; [sharedAmount]: la parte che ti devono gli altri (0 se non divisa). */
+    onSave: (description: String, amount: Double, category: String, date: LocalDate, sharedAmount: Double, sharedWith: String?) -> Unit,
     onCancel: () -> Unit,
     /** Movimento da modificare; null per uno nuovo. */
     initial: Transaction? = null,
@@ -365,9 +398,14 @@ fun AddTransactionForm(
     // si cambia solo la categoria, altrimenti tornerebbero doppi
     val fromBank = initial?.source == Transaction.SOURCE_IMPORT
     var isExpense by remember { mutableStateOf(initial?.let { it.amount < 0 } ?: true) }
+    fun plain(v: Double) = v.toBigDecimal().setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString().replace('.', ',')
+    // Il campo importo mostra quanto hai pagato in tutto; la quota degli altri si toglie al salvataggio
     var amountText by remember {
-        mutableStateOf(initial?.let { kotlin.math.abs(it.amount).toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',') } ?: "")
+        mutableStateOf(initial?.let { plain(kotlin.math.abs(it.amount) + if (it.amount < 0) it.sharedAmount else 0.0) } ?: "")
     }
+    var split by remember { mutableStateOf((initial?.sharedAmount ?: 0.0) > 0) }
+    var sharedText by remember { mutableStateOf(initial?.sharedAmount?.takeIf { it > 0 }?.let { plain(it) } ?: "") }
+    var sharedWith by remember { mutableStateOf(initial?.sharedWith ?: "") }
     var description by remember { mutableStateOf(initial?.description ?: "") }
     var date by remember { mutableStateOf(initial?.parsedDate ?: LocalDate.now()) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -383,6 +421,8 @@ fun AddTransactionForm(
         )
     }
     val amount = amountText.replace(',', '.').toDoubleOrNull()
+    val shared = if (split && isExpense) sharedText.replace(',', '.').toDoubleOrNull() ?: 0.0 else 0.0
+    val splitValid = !split || !isExpense || (amount != null && shared > 0 && shared < amount)
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(),
@@ -453,6 +493,19 @@ fun AddTransactionForm(
             }
         }
 
+        if (isExpense) {
+            SplitSection(
+                split = split,
+                onSplitChange = { split = it },
+                sharedText = sharedText,
+                onSharedTextChange = { v -> sharedText = v.filter { it.isDigit() || it == ',' || it == '.' } },
+                sharedWith = sharedWith,
+                onSharedWithChange = { sharedWith = it },
+                total = amount,
+                settled = initial?.sharedSettled == true,
+            )
+        }
+
         FlatCard(Modifier.fillMaxWidth(), onClick = if (fromBank) null else ({ showDatePicker = true })) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -465,10 +518,11 @@ fun AddTransactionForm(
             OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(52.dp)) { Text("Annulla") }
             Button(
                 onClick = {
-                    val signed = if (isExpense) -kotlin.math.abs(amount!!) else kotlin.math.abs(amount!!)
-                    onSave(description.ifBlank { category }, signed, category, date)
+                    val total = kotlin.math.abs(amount!!)
+                    val signed = if (isExpense) -(total - shared) else total
+                    onSave(description.ifBlank { category }, signed, category, date, shared, sharedWith.takeIf { shared > 0 })
                 },
-                enabled = amount != null && amount > 0,
+                enabled = amount != null && amount > 0 && splitValid,
                 modifier = Modifier.weight(1f).height(52.dp)
             ) { Text("Salva") }
         }
@@ -495,6 +549,73 @@ fun AddTransactionForm(
             },
             dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Annulla") } }
         ) { DatePicker(state = state) }
+    }
+}
+
+/** "Ho pagato anche per altri": la quota degli altri non conta come tua spesa e resta come credito. */
+@Composable
+private fun SplitSection(
+    split: Boolean,
+    onSplitChange: (Boolean) -> Unit,
+    sharedText: String,
+    onSharedTextChange: (String) -> Unit,
+    sharedWith: String,
+    onSharedWithChange: (String) -> Unit,
+    total: Double?,
+    settled: Boolean,
+) {
+    FlatCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Dividi la spesa", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (settled) "Quota già restituita" else "Hai pagato anche per qualcun altro",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                androidx.compose.material3.Switch(checked = split, onCheckedChange = onSplitChange)
+            }
+            if (split) {
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = sharedWith,
+                        onValueChange = onSharedWithChange,
+                        label = { Text("Chi") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = sharedText,
+                        onValueChange = onSharedTextChange,
+                        label = { Text("Ti deve") },
+                        suffix = { Text("€") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.width(120.dp)
+                    )
+                }
+                if (total != null && total > 0) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        listOf(2, 3, 4).forEach { people ->
+                            TextButton(onClick = {
+                                val share = total - total / people
+                                onSharedTextChange(share.toBigDecimal().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString().replace('.', ','))
+                            }) { Text("In $people") }
+                        }
+                    }
+                    val owed = sharedText.replace(',', '.').toDoubleOrNull()
+                    if (owed != null && owed > 0) {
+                        Text(
+                            if (owed < total) "La tua spesa: ${euro(total - owed)}" else "La quota degli altri deve essere minore del totale",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (owed < total) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -43,9 +43,11 @@ object Backup {
             .put("transactions", JSONArray(transactions.map {
                 JSONObject().put("date", it.date).put("amount", it.amount).put("description", it.description)
                     .put("category", it.category).put("parsedDate", it.parsedDate?.toString() ?: JSONObject.NULL).put("source", it.source)
+                    .put("sharedAmount", it.sharedAmount).put("sharedWith", it.sharedWith ?: JSONObject.NULL).put("sharedSettled", it.sharedSettled)
             }))
             .put("categories", JSONArray(categories.map { JSONObject().put("name", it.name).put("budget", it.budget) }))
             .put("rules", JSONArray(db.categoryRuleDao().getAll().map { JSONObject().put("merchantKey", it.merchantKey).put("category", it.category) }))
+            .put("aliases", JSONArray(db.merchantAliasDao().getAll().map { JSONObject().put("rawName", it.rawName).put("name", it.name) }))
             .put("goals", JSONArray(goals.map {
                 JSONObject().put("name", it.name).put("type", it.type).put("target", it.target).put("saved", it.saved)
                     .put("dueDate", it.dueDate?.toString() ?: JSONObject.NULL).put("repeatsYearly", it.repeatsYearly)
@@ -81,11 +83,15 @@ object Backup {
             Transaction(
                 date = it.getString("date"), amount = it.getDouble("amount"), description = it.getString("description"),
                 category = it.getString("category"), parsedDate = it.optDate("parsedDate"),
-                source = it.optString("source", Transaction.SOURCE_IMPORT)
+                source = it.optString("source", Transaction.SOURCE_IMPORT),
+                sharedAmount = it.optDouble("sharedAmount", 0.0),
+                sharedWith = if (it.isNull("sharedWith")) null else it.optString("sharedWith").takeIf { s -> s.isNotBlank() },
+                sharedSettled = it.optBoolean("sharedSettled", false),
             )
         }
         val categories = root.optJSONArray("categories").objects().map { Category(name = it.getString("name"), budget = it.optDouble("budget", 0.0)) }
         val rules = root.optJSONArray("rules").objects().map { CategoryRule(it.getString("merchantKey"), it.getString("category")) }
+        val aliases = root.optJSONArray("aliases").objects().map { com.appgestionesoldi.data.database.MerchantAlias(it.getString("rawName"), it.getString("name")) }
         val goals = root.optJSONArray("goals").objects().map {
             SavingsGoal(
                 name = it.getString("name"), type = it.getString("type"), target = it.getDouble("target"),
@@ -98,7 +104,8 @@ object Backup {
         val db = AppDatabase.getDatabase(context)
         db.withTransaction {
             val sql = db.openHelper.writableDatabase
-            listOf("transactions", "categories", "category_rules", "savings_goals", "pending_payments").forEach { sql.execSQL("DELETE FROM $it") }
+            listOf("transactions", "categories", "category_rules", "savings_goals", "pending_payments", "merchant_aliases").forEach { sql.execSQL("DELETE FROM $it") }
+            aliases.forEach { db.merchantAliasDao().upsert(it) }
             db.transactionDao().insertAll(transactions)
             categories.forEach { db.categoryDao().insert(it) }
             rules.forEach { db.categoryRuleDao().upsert(it) }

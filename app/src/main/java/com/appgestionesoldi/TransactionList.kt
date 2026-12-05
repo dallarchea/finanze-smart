@@ -43,7 +43,9 @@ fun EditableTransactionRow(transaction: Transaction, viewModel: FinanceViewModel
             com.appgestionesoldi.ui.dialogs.AddTransactionForm(
                 categories = allCategories,
                 initial = transaction,
-                onSave = { desc, amount, cat, date -> viewModel.updateTransaction(transaction, desc, amount, cat, date); editing = false },
+                onSave = { desc, amount, cat, date, shared, sharedWith ->
+                    viewModel.updateTransaction(transaction, desc, amount, cat, date, shared, sharedWith); editing = false
+                },
                 onCancel = { editing = false },
                 onDelete = { viewModel.deleteTransaction(transaction); editing = false },
             )

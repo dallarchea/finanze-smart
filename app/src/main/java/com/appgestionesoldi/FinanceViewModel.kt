@@ -182,7 +182,7 @@ class FinanceViewModel(
      */
     val transferPartners: Flow<Map<Int, String>> = combine(openAccount, accounts, db.transactionDao().observeAll()) { acc, list, all ->
         if (!acc.isSavings) return@combine emptyMap()
-        val others = all.filter { it.accountId != acc.id && it.source != Transaction.SOURCE_WALLET }
+        val others = all.filter { it.accountId != acc.id && !it.isCardPayment }
         all.filter { it.accountId == acc.id && it.category == Categories.TRANSFERS }
             .mapNotNull { t -> AccountMatcher.transferCounterpartAccount(t, acc, list, others)?.let { t.id to it.displayName } }
             .toMap()

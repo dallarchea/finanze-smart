@@ -116,7 +116,11 @@ object PaymentInbox {
             val newAccount = cardAccount ?: sameConfirmed.accountId
             if (betterName != null || newAccount != sameConfirmed.accountId) {
                 if (betterName != null) aliases.learn(sameConfirmed.description, betterName)
-                db.transactionDao().update(sameConfirmed.copy(description = betterName ?: sameConfirmed.description, accountId = newAccount))
+                db.transactionDao().update(sameConfirmed.copy(
+                    description = betterName ?: sameConfirmed.description, accountId = newAccount,
+                    // il gemello che nomina la carta dice che è un pagamento con carta
+                    isCardPayment = sameConfirmed.isCardPayment || PaymentNotificationParser.isCardPayment(detected.sourceApp, detected.cardDigits)
+                ))
                 PaymentDebugLog.log(context, "  già registrato #${sameConfirmed.id}: nome '${betterName ?: sameConfirmed.description}', conto=$newAccount")
                 if (newAccount != sameConfirmed.accountId) TransferLinker.relinkWithRules(db, setOf(sameConfirmed.id))
             } else {
@@ -132,7 +136,8 @@ object PaymentInbox {
 
         // Esercente abituale e importo normale: si registra senza chiedere
         if (autoEnabled && !detected.isIncome && unusual == null && SpendingHabits.isHabitual(detected.merchant, history, today)) {
-            val id = db.transactionDao().insert(newTransaction(detected.amount, detected.merchant, category, now, accountId)).toInt()
+            val isCard = PaymentNotificationParser.isCardPayment(detected.sourceApp, detected.cardDigits)
+            val id = db.transactionDao().insert(newTransaction(detected.amount, detected.merchant, category, now, accountId, isCard)).toInt()
             PaymentDebugLog.log(context, "  registrato in automatico #$id categoria=$category (esercente abituale)")
             TransferLinker.relinkWithRules(db, setOf(id))
             showAutoRegistered(context, id, detected.amount, detected.merchant, category)
@@ -162,7 +167,9 @@ object PaymentInbox {
         db.categoryDao().getAllOnce().map { it.name }
     )
 
-    private fun newTransaction(amount: Double, merchant: String, category: String, createdAt: Long, accountId: Int): Transaction {
+    private fun newTransaction(
+        amount: Double, merchant: String, category: String, createdAt: Long, accountId: Int, isCardPayment: Boolean,
+    ): Transaction {
         val date = Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
         return Transaction(
             date = date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
@@ -171,7 +178,8 @@ object PaymentInbox {
             category = category,
             parsedDate = date,
             source = Transaction.SOURCE_WALLET,
-            accountId = accountId
+            accountId = accountId,
+            isCardPayment = isCardPayment
         )
     }
 
@@ -185,7 +193,10 @@ object PaymentInbox {
         val db = AppDatabase.getDatabase(context)
         val pending = db.pendingPaymentDao().get(id) ?: return cancelPrompt(context, id)
         val newId = db.transactionDao().insert(
-            newTransaction(pending.amount, pending.merchant, category ?: pending.suggestedCategory, pending.createdAt, accountId ?: pending.accountId)
+            newTransaction(
+                pending.amount, pending.merchant, category ?: pending.suggestedCategory, pending.createdAt, accountId ?: pending.accountId,
+                isCardPayment = PaymentNotificationParser.isCardPayment(pending.sourceApp, pending.cardDigits)
+            )
         ).toInt()
         db.pendingPaymentDao().delete(id)
         TransferLinker.relinkWithRules(db, setOf(newId))

@@ -90,6 +90,9 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `transactions` ADD COLUMN `accountId` INTEGER NOT NULL DEFAULT 1")
                 db.execSQL("ALTER TABLE `pending_payments` ADD COLUMN `accountId` INTEGER NOT NULL DEFAULT 1")
                 db.execSQL("ALTER TABLE `pending_payments` ADD COLUMN `cardDigits` TEXT")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `isCardPayment` INTEGER NOT NULL DEFAULT 0")
+                // i movimenti già registrati dalle notifiche non si collegano mai come giroconti
+                db.execSQL("UPDATE `transactions` SET `isCardPayment` = 1 WHERE `source` = '${Transaction.SOURCE_WALLET}'")
                 insertMissingDefaults(db)
             }
         }

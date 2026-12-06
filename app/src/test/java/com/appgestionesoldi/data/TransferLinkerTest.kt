@@ -15,8 +15,11 @@ class TransferLinkerTest {
 
     private fun tx(
         id: Int, account: Int, amount: Double, day: LocalDate, cat: String, desc: String = "Bonifico",
-        source: String = Transaction.SOURCE_IMPORT,
-    ) = Transaction(id = id, date = "", amount = amount, description = desc, category = cat, parsedDate = day, accountId = account, source = source)
+        source: String = Transaction.SOURCE_IMPORT, card: Boolean = false,
+    ) = Transaction(
+        id = id, date = "", amount = amount, description = desc, category = cat, parsedDate = day, accountId = account,
+        source = source, isCardPayment = card,
+    )
 
     private val today = LocalDate.of(2026, 12, 5)
     // categoria automatica: positivi Entrate, negativi Altre Uscite
@@ -99,15 +102,37 @@ class TransferLinkerTest {
         val all = listOf(
             tx(1, 1, -50.0, today.minusDays(3), Categories.SAVINGS),
             tx(2, 2, 50.0, today.minusDays(3), Categories.TRANSFERS),
-            tx(3, 1, -50.0, today.minusDays(1), Categories.OTHER, "Bar", Transaction.SOURCE_WALLET),
+            tx(3, 1, -50.0, today.minusDays(1), Categories.OTHER, "Bar", Transaction.SOURCE_WALLET, card = true),
         )
         assertTrue(plan(listOf(main, savings(null)), all, 3).isEmpty())
     }
 
     @Test
+    fun `pagamento con carta non si collega mai`() {
+        val all = listOf(
+            tx(1, 1, -50.0, today.minusDays(1), Categories.OTHER, "Bar", Transaction.SOURCE_WALLET, card = true),
+            tx(2, 2, 50.0, today.minusDays(1), Categories.INCOME),
+        )
+        assertTrue(plan(listOf(main, savings(null)), all, 1).isEmpty())
+        assertEquals(emptyMap<Int, String>(), plan(listOf(main, savings(null)), all, 2))
+    }
+
+    @Test
+    fun `giroconto notificato dall app della banca diventa risparmio`() {
+        val all = listOf(
+            tx(1, 1, -50.0, today.minusDays(1), Categories.OTHER, "Bonifico", Transaction.SOURCE_WALLET),
+            tx(2, 2, 50.0, today.minusDays(1), Categories.INCOME),
+        )
+        assertEquals(
+            mapOf(1 to Categories.SAVINGS, 2 to Categories.TRANSFERS),
+            plan(listOf(main, savings(null)), all, 1)
+        )
+    }
+
+    @Test
     fun `pagamento con carta del risparmio e entrata nel principale restano come sono`() {
         val all = listOf(
-            tx(1, 2, -30.0, today.minusDays(2), Categories.OTHER, "Bar", Transaction.SOURCE_WALLET),
+            tx(1, 2, -30.0, today.minusDays(2), Categories.OTHER, "Bar", Transaction.SOURCE_WALLET, card = true),
             tx(2, 1, 30.0, today.minusDays(1), Categories.INCOME, "Bonifico da Marco"),
         )
         assertTrue(plan(listOf(main, savings(null)), all, 2).isEmpty())

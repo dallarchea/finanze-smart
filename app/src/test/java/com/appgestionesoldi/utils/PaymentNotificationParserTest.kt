@@ -64,4 +64,15 @@ class PaymentNotificationParserTest {
         assertNull(PaymentNotificationParser.parse("com.whatsapp", "Mario", "Mi devi 10 €"))
         assertNull(PaymentNotificationParser.parse(PaymentNotificationParser.DEBUG_TEST_PACKAGE, "Bar", "4,50 €"))
     }
+
+    @Test
+    fun `pagamento con carta dal wallet o con carta nominata`() {
+        val fromWallet = PaymentNotificationParser.parse(wallet, "Bar Centrale", "4,50 €")!!
+        assertEquals(true, PaymentNotificationParser.isCardPayment(fromWallet.sourceApp, fromWallet.cardDigits))
+        val bonifico = PaymentNotificationParser.parse(bankApp, "Bonifico", "Pagamento bonifico di 50,00 € eseguito")!!
+        assertEquals(false, PaymentNotificationParser.isCardPayment(bonifico.sourceApp, bonifico.cardDigits))
+        val conCarta = PaymentNotificationParser.parse(bankApp, "Pagamento effettuato", "Pagamento di 35,50 € presso BAR con carta *0582")!!
+        assertEquals(true, PaymentNotificationParser.isCardPayment(conCarta.sourceApp, conCarta.cardDigits))
+        assertEquals(true, PaymentNotificationParser.isCardPayment("Samsung Wallet", null))
+    }
 }

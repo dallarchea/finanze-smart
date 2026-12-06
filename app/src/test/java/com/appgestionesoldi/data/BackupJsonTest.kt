@@ -28,7 +28,9 @@ class BackupJsonTest {
     fun roundTripConContiEMovimenti() {
         val root = JSONObject()
             .put("accounts", JSONArray(listOf(main, savings).map(BackupJson::accountToJson)))
-            .put("transactions", JSONArray(listOf(tx(1, -10.0), tx(3, 50.0)).map(BackupJson::transactionToJson)))
+            .put("transactions", JSONArray(
+                listOf(tx(1, -10.0).copy(isCardPayment = true), tx(3, 50.0)).map(BackupJson::transactionToJson)
+            ))
         // passa dal testo, come nel file
         val parsed = JSONObject(root.toString())
 
@@ -36,6 +38,7 @@ class BackupJsonTest {
         val txs = (0 until 2).map { BackupJson.transactionFromJson(parsed.getJSONArray("transactions").getJSONObject(it)) }
         assertEquals(listOf(1, 3), txs.map { it.accountId })
         assertEquals(listOf(-10.0, 50.0), txs.map { it.amount })
+        assertEquals(listOf(true, false), txs.map { it.isCardPayment })
     }
 
     @Test
@@ -46,6 +49,7 @@ class BackupJsonTest {
         assertTrue(BackupJson.accountsFromRoot(old).isEmpty())
         val t = BackupJson.transactionFromJson(old.getJSONArray("transactions").getJSONObject(0))
         assertEquals(Account.MAIN_ID, t.accountId)
+        assertEquals(false, t.isCardPayment)
     }
 
     @Test

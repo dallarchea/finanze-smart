@@ -58,8 +58,8 @@ object TransferLinker {
     ): List<Transaction> {
         if (accounts.size < 2) return emptyList()
         val byId = accounts.associateBy { it.id }
-        // i pagamenti registrati dalle notifiche (carta) non sono mai giroconti, né da una parte né dall'altra
-        val linkable = all.filter { it.source != Transaction.SOURCE_WALLET && it.parsedDate != null }
+        // i pagamenti con carta non sono mai giroconti, né da una parte né dall'altra
+        val linkable = all.filter { !it.isCardPayment && it.parsedDate != null }
         val candidates = linkable.filter { it.id in newIds }
         if (candidates.isEmpty()) return emptyList()
         val from = candidates.minOf { it.parsedDate!! }.minusDays(WINDOW_DAYS)

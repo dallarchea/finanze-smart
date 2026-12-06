@@ -57,7 +57,7 @@ object BackupJson {
         JSONObject().put("date", it.date).put("amount", it.amount).put("description", it.description)
             .put("category", it.category).put("parsedDate", it.parsedDate?.toString() ?: JSONObject.NULL).put("source", it.source)
             .put("sharedAmount", it.sharedAmount).put("sharedWith", it.sharedWith ?: JSONObject.NULL).put("sharedSettled", it.sharedSettled)
-            .put("accountId", it.accountId)
+            .put("accountId", it.accountId).put("isCardPayment", it.isCardPayment)
 
     fun transactionFromJson(it: JSONObject): Transaction = Transaction(
         date = it.getString("date"), amount = it.getDouble("amount"), description = it.getString("description"),
@@ -67,6 +67,7 @@ object BackupJson {
         sharedWith = if (it.isNull("sharedWith")) null else it.optString("sharedWith").takeIf { s -> s.isNotBlank() },
         sharedSettled = it.optBoolean("sharedSettled", false),
         accountId = transactionAccountId(it),
+        isCardPayment = it.optBoolean("isCardPayment", false),
     )
 }
 

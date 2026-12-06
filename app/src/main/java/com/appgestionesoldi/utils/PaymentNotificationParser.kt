@@ -14,14 +14,20 @@ object PaymentNotificationParser {
     /**
      * [requiresPaymentKeyword]: l'app notifica anche altro, serve una parola che indichi un pagamento.
      * [detectsIncome]: le notifiche di soldi in entrata (accrediti, bonifici ricevuti) diventano entrate.
+     * [isWallet]: ogni pagamento notificato è fatto con una carta.
      */
-    private data class Source(val name: String, val requiresPaymentKeyword: Boolean, val detectsIncome: Boolean = false)
+    private data class Source(
+        val name: String,
+        val requiresPaymentKeyword: Boolean,
+        val detectsIncome: Boolean = false,
+        val isWallet: Boolean = false,
+    )
 
     /** App ascoltate. Le notifiche di tutte le altre app vengono ignorate. */
     private val sources = mapOf(
-        "com.google.android.apps.walletnfcrel" to Source("Google Wallet", requiresPaymentKeyword = false),
-        "com.samsung.android.spay" to Source("Samsung Wallet", requiresPaymentKeyword = false),
-        "com.samsung.android.samsungpay.gear" to Source("Samsung Wallet", requiresPaymentKeyword = false),
+        "com.google.android.apps.walletnfcrel" to Source("Google Wallet", requiresPaymentKeyword = false, isWallet = true),
+        "com.samsung.android.spay" to Source("Samsung Wallet", requiresPaymentKeyword = false, isWallet = true),
+        "com.samsung.android.samsungpay.gear" to Source("Samsung Wallet", requiresPaymentKeyword = false, isWallet = true),
         // App bancarie: notificano anche altro (bonifici in entrata, avvisi), quindi
         // serve una parola che indichi un pagamento.
         // L'accredito dello stipendio non ha una notifica del wallet: lo prendiamo dalla banca.
@@ -32,6 +38,13 @@ object PaymentNotificationParser {
     fun displaySourceApp(stored: String): String =
         // nome salvato dalle versioni precedenti nei pagamenti in attesa
         if (stored == "Intesa Sanpaolo") "App della banca" else stored
+
+    /**
+     * Pagamento con carta: arriva da un wallet, oppure la notifica nomina una carta.
+     * Un bonifico notificato dall'app della banca, senza carta, no: può essere un giroconto.
+     */
+    fun isCardPayment(sourceApp: String, cardDigits: String?): Boolean =
+        cardDigits != null || sources.values.any { it.isWallet && it.name == sourceApp }
 
     /** Pacchetto usato da `adb shell cmd notification post` per i test in debug. */
     const val DEBUG_TEST_PACKAGE = "com.android.shell"

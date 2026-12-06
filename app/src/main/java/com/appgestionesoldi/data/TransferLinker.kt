@@ -9,57 +9,68 @@ import java.time.LocalDate
 
 /**
  * Dopo un'importazione ricollega i giroconti fra i conti dell'utente e segna gli interessi
- * dei conti di risparmio. Tocca solo i movimenti recenti e solo quelli successivi al saldo iniziale
- * del conto di risparmio coinvolto: lo storico resta com'è.
+ * dei conti di risparmio. Sono candidati solo i movimenti appena scritti ([newIds]); la loro controparte
+ * in un altro conto cambia solo se ha ancora la categoria automatica. Conta solo ciò che è successivo
+ * al saldo iniziale del conto di risparmio coinvolto: lo storico e le scelte a mano restano come sono.
  */
 object TransferLinker {
-    private const val RECENT_DAYS = 60L
+    private const val WINDOW_DAYS = 5L
     private val RECLASSIFIABLE = setOf(Categories.INCOME, Categories.OTHER, Categories.TRANSFERS)
 
-    suspend fun relink(db: AppDatabase, today: LocalDate = LocalDate.now()) {
+    /** [autoCategory]: la categoria che l'app darebbe oggi a un movimento (regole + categorizzatore). */
+    suspend fun relink(db: AppDatabase, newIds: Set<Int>, autoCategory: (Transaction) -> String) {
+        if (newIds.isEmpty()) return
         val accounts = db.accountDao().getAll()
         if (accounts.size < 2) return
-        val all = db.transactionDao().getAll()
-        val since = today.minusDays(RECENT_DAYS)
-        val updates = relinkPlan(accounts, all, since)
+        val updates = relinkPlan(accounts, db.transactionDao().getAll(), newIds, autoCategory)
         if (updates.isNotEmpty()) db.transactionDao().updateAll(updates)
     }
 
     /** Parte pura di [relink]: i movimenti da aggiornare, già con la nuova categoria. */
-    fun relinkPlan(accounts: List<Account>, all: List<Transaction>, since: LocalDate): List<Transaction> {
+    fun relinkPlan(
+        accounts: List<Account>,
+        all: List<Transaction>,
+        newIds: Set<Int>,
+        autoCategory: (Transaction) -> String,
+    ): List<Transaction> {
+        if (accounts.size < 2) return emptyList()
         val byId = accounts.associateBy { it.id }
-        val result = mutableListOf<Transaction>()
-        for (t in all) {
-            val date = t.parsedDate ?: continue
-            if (date.isBefore(since) || t.category !in RECLASSIFIABLE) continue
-            val own = byId[t.accountId] ?: continue
-            val others = all.filter { it.accountId != t.accountId }
-            var newCategory: String? = null
-            if (own.isSavings && AccountMatcher.isInterest(t.description) && t.amount > 0) {
-                if (afterStart(date, own)) newCategory = Categories.INTEREST
-            }
-            if (newCategory == null) {
-                val c = AccountMatcher.transferCategory(t, own, accounts, others)
-                if (c != null && afterStart(date, savingsInvolved(t, own, accounts, others))) newCategory = c
-            }
-            if (newCategory != null && newCategory != t.category) result += t.copy(category = newCategory)
-        }
-        return result
-    }
+        val candidates = all.filter { it.id in newIds && it.parsedDate != null }
+        if (candidates.isEmpty()) return emptyList()
+        val from = candidates.minOf { it.parsedDate!! }.minusDays(WINDOW_DAYS)
+        val to = candidates.maxOf { it.parsedDate!! }.plusDays(WINDOW_DAYS)
+        val window = all.filter { o -> o.parsedDate?.let { !it.isBefore(from) && !it.isAfter(to) } == true }
+        val result = LinkedHashMap<Int, Transaction>()
 
-    /** Il conto di risparmio coinvolto nel movimento: il proprio, oppure quello della controparte. */
-    private fun savingsInvolved(t: Transaction, own: Account, accounts: List<Account>, others: List<Transaction>): Account? {
-        if (own.isSavings) return own
-        val counterpart = accounts.firstOrNull { it.id != own.id && it.isSavings && AccountMatcher.numberAppearsIn(it.number, t.description) }
-            ?: run {
-                val date = t.parsedDate ?: return null
-                others.filter { o ->
-                    o.parsedDate != null && kotlin.math.abs(o.amount + t.amount) <= 0.005 &&
-                        kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(date, o.parsedDate)) <= 5
-                }.minByOrNull { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(date, it.parsedDate)) }
-                    ?.let { m -> accounts.firstOrNull { it.id == m.accountId } }
+        fun apply(t: Transaction, category: String?) {
+            if (category != null && category != t.category) result[t.id] = t.copy(category = category)
+        }
+
+        for (t in candidates) {
+            val own = byId[t.accountId] ?: continue
+            val others = window.filter { it.accountId != t.accountId }
+            val date = t.parsedDate!!
+            if (t.category !in RECLASSIFIABLE) continue
+            if (own.isSavings && t.amount > 0 && AccountMatcher.isInterest(t.description)) {
+                if (afterStart(date, own)) apply(t, Categories.INTEREST)
+                continue
             }
-        return counterpart?.takeIf { it.isSavings }
+            val counterAccount = AccountMatcher.transferCounterpartAccount(t, own, accounts, others) ?: continue
+            val savings = if (own.isSavings) own else counterAccount.takeIf { it.isSavings }
+            if (!afterStart(date, savings)) continue
+            apply(t, AccountMatcher.transferCategory(t, own, accounts, others))
+
+            // la metà più vecchia del giroconto: cambia solo se la categoria è ancora quella automatica
+            val partner = AccountMatcher.transferCounterpartTransaction(t, own, others) ?: continue
+            if (partner.id in newIds || partner.category !in RECLASSIFIABLE) continue
+            val partnerOwn = byId[partner.accountId] ?: continue
+            if (partner.category != autoCategory(partner)) continue
+            val partnerDate = partner.parsedDate ?: continue
+            if (!afterStart(partnerDate, savings)) continue
+            val partnerOthers = window.filter { it.accountId != partner.accountId }
+            apply(partner, AccountMatcher.transferCategory(partner, partnerOwn, accounts, partnerOthers))
+        }
+        return result.values.toList()
     }
 
     private fun afterStart(date: LocalDate, savings: Account?): Boolean {

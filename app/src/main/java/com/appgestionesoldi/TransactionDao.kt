@@ -13,7 +13,7 @@ import java.time.LocalDate
 @Dao
 interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(transactions: List<Transaction>)
+    suspend fun insertAll(transactions: List<Transaction>): List<Long>
 
     @Query("SELECT * FROM transactions WHERE accountId = :accountId AND parsedDate >= :startDate AND parsedDate <= :endDate ORDER BY parsedDate DESC")
     fun getTransactionsForPeriod(accountId: Int, startDate: LocalDate, endDate: LocalDate): Flow<List<Transaction>>

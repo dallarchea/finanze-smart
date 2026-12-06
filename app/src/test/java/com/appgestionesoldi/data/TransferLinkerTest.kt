@@ -17,16 +17,40 @@ class TransferLinkerTest {
         Transaction(id = id, date = "", amount = amount, description = desc, category = cat, parsedDate = day, accountId = account)
 
     private val today = LocalDate.of(2026, 12, 5)
-    private val since = today.minusDays(60)
+    // categoria automatica: positivi Entrate, negativi Altre Uscite
+    private val auto = { t: Transaction -> if (t.amount > 0) Categories.INCOME else Categories.OTHER }
+    private fun plan(accounts: List<Account>, all: List<Transaction>, vararg ids: Int) =
+        TransferLinker.relinkPlan(accounts, all, ids.toSet(), auto).associate { it.id to it.category }
 
     @Test
-    fun `versamento verso il risparmio dopo il saldo iniziale`() {
+    fun `versamento nuovo e controparte automatica`() {
         val all = listOf(
             tx(1, 1, -100.0, today.minusDays(2), Categories.OTHER),
             tx(2, 2, 100.0, today.minusDays(2), Categories.INCOME),
         )
-        val out = TransferLinker.relinkPlan(listOf(main, savings(today.minusDays(30))), all, since)
-        assertEquals(mapOf(1 to Categories.SAVINGS, 2 to Categories.TRANSFERS), out.associate { it.id to it.category })
+        assertEquals(
+            mapOf(1 to Categories.SAVINGS, 2 to Categories.TRANSFERS),
+            plan(listOf(main, savings(today.minusDays(30))), all, 2)
+        )
+    }
+
+    @Test
+    fun `controparte scelta a mano non cambia`() {
+        val all = listOf(
+            tx(1, 1, -100.0, today.minusDays(2), "Spesa"),
+            tx(2, 2, 100.0, today.minusDays(2), Categories.INCOME),
+        )
+        assertEquals(mapOf(2 to Categories.TRANSFERS), plan(listOf(main, savings(null)), all, 2))
+    }
+
+    @Test
+    fun `movimento non nuovo non si tocca`() {
+        val all = listOf(
+            tx(1, 1, -100.0, today.minusDays(2), Categories.OTHER),
+            tx(2, 2, 100.0, today.minusDays(2), Categories.INCOME),
+        )
+        assertTrue(plan(listOf(main, savings(null)), all).isEmpty())
+        assertTrue(plan(listOf(main, savings(null)), all, 99).isEmpty())
     }
 
     @Test
@@ -35,13 +59,12 @@ class TransferLinkerTest {
             tx(1, 1, -100.0, today.minusDays(40), Categories.OTHER),
             tx(2, 2, 100.0, today.minusDays(40), Categories.INCOME),
         )
-        assertTrue(TransferLinker.relinkPlan(listOf(main, savings(today.minusDays(30))), all, since).isEmpty())
+        assertTrue(plan(listOf(main, savings(today.minusDays(30))), all, 1, 2).isEmpty())
     }
 
     @Test
     fun `interessi del conto di risparmio`() {
         val all = listOf(tx(1, 2, 3.2, today.minusDays(1), Categories.INCOME, "Accredito interessi"))
-        val out = TransferLinker.relinkPlan(listOf(main, savings(null)), all, since)
-        assertEquals(Categories.INTEREST, out.single().category)
+        assertEquals(mapOf(1 to Categories.INTEREST), plan(listOf(main, savings(null)), all, 1))
     }
 }

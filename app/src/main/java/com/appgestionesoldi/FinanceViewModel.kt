@@ -354,6 +354,7 @@ class FinanceViewModel(
             // Conteggio per chiave: due movimenti identici nello stesso file sono legittimi,
             // ma reimportando lo stesso file non vanno duplicati.
             val plans = db.withTransaction {
+                val newIds = mutableSetOf<Int>()
                 val plans = byAccount.map { (id, accountRows) ->
                     val plan = ImportPlanner.plan(db.transactionDao().getAllForAccount(id), accountRows) {
                         Categorizer.categorize(it.description, it.amount, it.bankCategory, rules, categoryNames)
@@ -361,11 +362,15 @@ class FinanceViewModel(
                     val toInsert = plan.toInsert.map { it.copy(accountId = id) }
                     ensureCategories(toInsert.map { it.category }.toSet() - categoryNames.toSet())
                     plan.toDelete.forEach { db.transactionDao().delete(it) }
-                    db.transactionDao().insertAll(toInsert)
+                    val inserted = db.transactionDao().insertAll(toInsert)
+                    newIds += inserted.map { it.toInt() }
+                    newIds += plan.toUpdate.map { it.id }
                     db.transactionDao().updateAll(plan.toUpdate)
                     id to plan
                 }
-                TransferLinker.relink(db)
+                TransferLinker.relink(db, newIds) {
+                    Categorizer.categorize(it.description, it.amount, null, rules, categoryNames)
+                }
                 plans
             }
             val open = openAccountId.value

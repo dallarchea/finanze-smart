@@ -40,6 +40,33 @@ object AccountMatcher {
         return "interessi" in d || "competenze" in d
     }
 
+    /** Il movimento di segno opposto e stesso importo in un altro conto, entro 5 giorni (il più vicino). */
+    fun transferCounterpartTransaction(t: Transaction, own: Account, others: List<Transaction>): Transaction? {
+        if (abs(t.amount) <= AMOUNT_TOLERANCE) return null
+        val date = t.parsedDate ?: return null
+        fun dist(o: Transaction) = abs(ChronoUnit.DAYS.between(date, o.parsedDate!!))
+        return others
+            .filter { o ->
+                o.accountId != own.id && o.parsedDate != null &&
+                    abs(o.amount + t.amount) <= AMOUNT_TOLERANCE && dist(o) <= MAX_DAYS
+            }
+            .minByOrNull { dist(it) }
+    }
+
+    /** L'altro tuo conto coinvolto nel giroconto [t] (numero nella descrizione o movimento speculare), o null. */
+    fun transferCounterpartAccount(
+        t: Transaction,
+        own: Account,
+        accounts: List<Account>,
+        others: List<Transaction>,
+    ): Account? {
+        if (abs(t.amount) <= AMOUNT_TOLERANCE) return null
+        accounts.firstOrNull { a -> a.id != own.id && numberAppearsIn(a.number, t.description) }?.let { return it }
+        val match = transferCounterpartTransaction(t, own, others) ?: return null
+        return accounts.firstOrNull { it.id == match.accountId }
+            ?: Account(id = match.accountId, number = "", alias = "", type = Account.TYPE_MAIN)
+    }
+
     /** Categoria di giroconto per [t], o null se non è uno spostamento fra tuoi conti. */
     fun transferCategory(
         t: Transaction,
@@ -47,23 +74,7 @@ object AccountMatcher {
         accounts: List<Account>,
         others: List<Transaction>,
     ): String? {
-        if (abs(t.amount) <= AMOUNT_TOLERANCE) return null
-        val byNumber = accounts.firstOrNull { a ->
-            a.id != own.id && numberAppearsIn(a.number, t.description)
-        }
-        val counterpartAccount: Account? = byNumber ?: run {
-            val date = t.parsedDate ?: return@run null
-            fun dist(o: Transaction) = abs(ChronoUnit.DAYS.between(date, o.parsedDate!!))
-            val match = others
-                .filter { o ->
-                    o.accountId != own.id && o.parsedDate != null &&
-                        abs(o.amount + t.amount) <= AMOUNT_TOLERANCE && dist(o) <= MAX_DAYS
-                }
-                .minByOrNull { dist(it) } ?: return@run null
-            accounts.firstOrNull { it.id == match.accountId }
-                ?: Account(id = match.accountId, number = "", alias = "", type = Account.TYPE_MAIN)
-        }
-        if (counterpartAccount == null) return null
+        val counterpartAccount = transferCounterpartAccount(t, own, accounts, others) ?: return null
         if (own.isSavings) return Categories.TRANSFERS
         if (own.type == Account.TYPE_MAIN && t.amount < 0 && counterpartAccount.isSavings) {
             return Categories.SAVINGS

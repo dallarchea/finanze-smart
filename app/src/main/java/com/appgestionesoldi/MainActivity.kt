@@ -209,7 +209,8 @@ private fun AccountTitle(accountName: String, screen: String, onClick: () -> Uni
         Modifier
             .clip(MaterialTheme.shapes.small)
             .clickable(onClickLabel = "Cambia conto", onClick = onClick)
-            .padding(end = 4.dp)
+            // margine dentro gli angoli arrotondati, che altrimenti tagliano le lettere
+            .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

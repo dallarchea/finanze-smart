@@ -5,7 +5,9 @@ data class ColumnMapping(
     val amount: Int,
     val description: Int,
     val category: Int? = null,
-    val status: Int? = null
+    val status: Int? = null,
+    /** Colonna "Conto o carta": dice a quale conto appartiene ogni riga (facoltativa). */
+    val account: Int? = null
 )
 
 data class DetectedColumns(val mapping: ColumnMapping?, val confident: Boolean)
@@ -80,6 +82,12 @@ object ColumnDetector {
             ?: statusCandidates.firstOrNull { c -> nonEmpty[c].distinct().all(looksLikeStatus) }
         status?.let { used.add(it) }
 
+        val account = (0 until width).firstOrNull { c ->
+            c !in used && nonEmpty[c].isNotEmpty() && !head[c].contains("contabilizz") &&
+                (head[c].contains("conto") || head[c].contains("carta"))
+        }
+        account?.let { used.add(it) }
+
         val description = (0 until width)
             .filter { isTextual(it) && !mostly(it, ::looksLikeCode) }
             .sortedWith(
@@ -89,7 +97,7 @@ object ColumnDetector {
             .firstOrNull() ?: return DetectedColumns(null, false)
 
         return DetectedColumns(
-            ColumnMapping(dateCol, amountCol, description, category, status),
+            ColumnMapping(dateCol, amountCol, description, category, status, account),
             dateChoice.second && amountChoice.second
         )
     }

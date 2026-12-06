@@ -12,6 +12,8 @@ import com.appgestionesoldi.data.database.PendingPayment
 import com.appgestionesoldi.data.database.learn
 import com.appgestionesoldi.payments.PaymentInbox
 import com.appgestionesoldi.utils.Categories
+import com.appgestionesoldi.data.TransferLinker
+import com.appgestionesoldi.utils.AccountMatcher
 import com.appgestionesoldi.utils.Categorizer
 import com.appgestionesoldi.utils.ImportedRow
 import com.appgestionesoldi.utils.ImportPlanner
@@ -272,10 +274,10 @@ class FinanceViewModel(
         viewModelScope.launch { settingsStore.setAutoRegisterHabitual(enabled) }
     }
 
-    suspend fun savedMapping(signature: String): com.appgestionesoldi.utils.ColumnMapping? = settingsStore.savedMapping(signature)
+    suspend fun savedFormat(signature: String): com.appgestionesoldi.utils.SavedFormat? = settingsStore.savedFormat(signature)
 
-    suspend fun saveMapping(signature: String, mapping: com.appgestionesoldi.utils.ColumnMapping) =
-        settingsStore.saveMapping(signature, mapping)
+    suspend fun saveFormat(signature: String, format: com.appgestionesoldi.utils.SavedFormat) =
+        settingsStore.saveFormat(signature, format)
 
     fun forgetMappings() {
         viewModelScope.launch {
@@ -328,11 +330,18 @@ class FinanceViewModel(
         viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
 
+    /** Il conto aperto nell'app: predefinito della finestra di importazione. */
+    val openAccountId: StateFlow<Int> = MutableStateFlow(Account.MAIN_ID)
+
+    val accounts: StateFlow<List<Account>> = db.accountDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     /**
      * Importa i movimenti letti da un file: assegna la categoria (regole apprese,
      * categoria della banca, parole chiave) e salta quelli già presenti.
+     * Ogni riga va nel conto indicato dalla sua colonna "Conto o carta", altrimenti in [accountId].
      */
-    fun importRows(rows: List<ImportedRow>) {
+    fun importRows(rows: List<ImportedRow>, accountId: Int) {
         viewModelScope.launch {
             if (rows.isEmpty()) {
                 _messages.emit("Nessun movimento trovato nel file")
@@ -340,21 +349,35 @@ class FinanceViewModel(
             }
             val rules = db.categoryRuleDao().getAll()
             val categoryNames = db.categoryDao().getAllOnce().map { it.name }
+            val accounts = db.accountDao().getAll()
+            val byAccount = rows.groupBy { AccountMatcher.accountForCell(it.accountCell, accounts, accountId) }
             // Conteggio per chiave: due movimenti identici nello stesso file sono legittimi,
             // ma reimportando lo stesso file non vanno duplicati.
-            val plan = db.withTransaction {
-                val plan = ImportPlanner.plan(db.transactionDao().getAll(), rows) {
-                    Categorizer.categorize(it.description, it.amount, it.bankCategory, rules, categoryNames)
+            val plans = db.withTransaction {
+                val plans = byAccount.map { (id, accountRows) ->
+                    val plan = ImportPlanner.plan(db.transactionDao().getAllForAccount(id), accountRows) {
+                        Categorizer.categorize(it.description, it.amount, it.bankCategory, rules, categoryNames)
+                    }
+                    val toInsert = plan.toInsert.map { it.copy(accountId = id) }
+                    ensureCategories(toInsert.map { it.category }.toSet() - categoryNames.toSet())
+                    plan.toDelete.forEach { db.transactionDao().delete(it) }
+                    db.transactionDao().insertAll(toInsert)
+                    db.transactionDao().updateAll(plan.toUpdate)
+                    id to plan
                 }
-                ensureCategories(plan.toInsert.map { it.category }.toSet() - categoryNames.toSet())
-                plan.toDelete.forEach { db.transactionDao().delete(it) }
-                db.transactionDao().insertAll(plan.toInsert)
-                db.transactionDao().updateAll(plan.toUpdate)
-                plan
+                TransferLinker.relink(db)
+                plans
             }
-            _messages.emit(plan.message())
+            val open = openAccountId.value
+            val names = accounts.associate { it.id to it.displayName }
+            val text = plans.joinToString("; ") { (id, plan) ->
+                val suffix = if (plans.size > 1 || id != open) " in ${names[id] ?: "Conto $id"}" else ""
+                plan.message() + suffix
+            }
+            _messages.emit(text)
         }
     }
+
 
     private suspend fun ensureCategories(names: Set<String>) {
         names.filter { it.isNotBlank() }.forEach { db.categoryDao().insert(Category(name = it)) }

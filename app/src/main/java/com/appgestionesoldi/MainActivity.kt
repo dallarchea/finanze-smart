@@ -90,6 +90,7 @@ import com.appgestionesoldi.utils.ColumnDetector
 import com.appgestionesoldi.utils.ColumnMapping
 import com.appgestionesoldi.utils.StatementTable
 import com.appgestionesoldi.utils.readStatement
+import com.appgestionesoldi.utils.SavedFormat
 import com.appgestionesoldi.utils.toImportedRows
 import com.appgestionesoldi.utils.getFileName
 import kotlinx.coroutines.Dispatchers
@@ -198,6 +199,8 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
     val settings by viewModel.settings.collectAsState()
     val cycle by viewModel.cycle.collectAsState()
     val periodOffset by viewModel.periodOffset.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
+    val openAccountId by viewModel.openAccountId.collectAsState()
     val currentPeriodTransactions by viewModel.currentPeriodTransactions.collectAsState(initial = emptyList())
     val allCategories by viewModel.allCategories.collectAsState(initial = emptyList())
     val budgetSuggestions by viewModel.budgetSuggestions.collectAsState(initial = emptyList())
@@ -224,10 +227,11 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                     snackbar.showSnackbar("Impossibile leggere il file. Usa un CSV o un Excel.")
                     return@launch
                 }
-                val saved = viewModel.savedMapping(ColumnDetector.signature(table.headers))
-                val savedRows = saved?.let { withContext(Dispatchers.Default) { table.toImportedRows(it) } }
+                val saved = viewModel.savedFormat(ColumnDetector.signature(table.headers))
+                val savedRows = saved?.let { withContext(Dispatchers.Default) { table.toImportedRows(it.mapping) } }
                 if (saved != null && !savedRows.isNullOrEmpty()) {
-                    viewModel.importRows(savedRows)
+                    val known = viewModel.accounts.value.any { it.id == saved.accountId }
+                    viewModel.importRows(savedRows, if (known) saved.accountId else viewModel.openAccountId.value)
                 } else {
                     pendingGuess = withContext(Dispatchers.Default) { ColumnDetector.detect(table.headers, table.rows).mapping }
                     pendingTable = table
@@ -395,13 +399,15 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
         CsvMappingDialog(
             table = table,
             initial = pendingGuess,
+            accounts = accounts,
+            defaultAccountId = openAccountId,
             onDismiss = { pendingTable = null },
-            onConfirm = { mapping ->
+            onConfirm = { mapping, accountId ->
                 pendingTable = null
                 scope.launch {
                     val rows = withContext(Dispatchers.Default) { table.toImportedRows(mapping) }
-                    if (rows.isNotEmpty()) viewModel.saveMapping(ColumnDetector.signature(table.headers), mapping)
-                    viewModel.importRows(rows)
+                    if (rows.isNotEmpty()) viewModel.saveFormat(ColumnDetector.signature(table.headers), SavedFormat(mapping, accountId))
+                    viewModel.importRows(rows, accountId)
                 }
             }
         )

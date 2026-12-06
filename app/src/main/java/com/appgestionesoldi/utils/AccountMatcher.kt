@@ -75,7 +75,7 @@ object AccountMatcher {
      * Il numero del conto compare scritto per intero nel testo: stessi caratteri (lettere e cifre),
      * al massimo con un separatore (spazio . / -) fra due caratteri consecutivi, non dentro un'altra sequenza.
      */
-    private fun numberAppearsIn(number: String, text: String): Boolean {
+    fun numberAppearsIn(number: String, text: String): Boolean {
         val chars = number.filter { it.isLetterOrDigit() }
         if (chars.count { it in '0'..'9' } < MIN_NUMBER_DIGITS) return false
         val body = chars.map { Regex.escape(it.toString()) }.joinToString("""[\s./-]?""")

@@ -17,7 +17,7 @@ class ColumnDetectorTest {
     )
 
     private val intesaRows = (1..6).map { intesaRow(it) }
-    private val intesaMapping = ColumnMapping(date = 0, amount = 7, description = 2, category = 5, status = 4)
+    private val intesaMapping = ColumnMapping(date = 0, amount = 7, description = 2, category = 5, status = 4, account = 3)
 
     @Test
     fun `riconosce il formato Intesa`() {
@@ -131,5 +131,10 @@ class ColumnDetectorTest {
     @Test
     fun `signature`() {
         assertEquals("data|importo|categoria", ColumnDetector.signature(listOf(" Data ", "Importo  ", "Categoria ")))
+    }
+
+    @Test
+    fun `colonna conto o carta`() {
+        assertEquals(3, ColumnDetector.detect(intesaHeaders, intesaRows).mapping?.account)
     }
 }

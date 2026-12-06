@@ -29,6 +29,8 @@ data class ImportedRow(
     val description: String,
     val bankCategory: String?,
     val pending: Boolean = false,
+    /** Testo della colonna "Conto o carta", se il file ce l'ha. */
+    val accountCell: String? = null,
 )
 
 object Categorizer {

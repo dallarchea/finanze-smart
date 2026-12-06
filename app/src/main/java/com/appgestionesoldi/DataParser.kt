@@ -106,7 +106,8 @@ fun StatementTable.toImportedRows(mapping: ColumnMapping): List<ImportedRow> {
         val desc = row.getOrNull(mapping.description) ?: ""
         val cat = mapping.category?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotEmpty() }
         val status = mapping.status?.let { row.getOrNull(it) }
-        list.add(ImportedRow(date, amount, desc, cat, ColumnDetector.isPending(status)))
+        val accountCell = mapping.account?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotEmpty() }
+        list.add(ImportedRow(date, amount, desc, cat, ColumnDetector.isPending(status), accountCell))
     }
     return list
 }

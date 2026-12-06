@@ -30,6 +30,15 @@ data class Account(
     val cardList: List<String> get() = cards.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     val isSavings: Boolean get() = type == TYPE_SAVINGS
 
+    /** Nome da mostrare: alias, altrimenti "Conto ••" + ultime 4 cifre del numero, altrimenti "Conto" + progressivo. */
+    val displayName: String
+        get() {
+            if (alias.isNotBlank()) return alias.trim()
+            if (type == TYPE_MAIN && id == MAIN_ID) return "Conto principale"
+            val digits = number.filter { it.isDigit() }
+            return if (digits.length >= 4) "Conto ••${digits.takeLast(4)}" else "Conto $id"
+        }
+
     companion object {
         const val MAIN_ID = 1
         const val TYPE_MAIN = "MAIN"

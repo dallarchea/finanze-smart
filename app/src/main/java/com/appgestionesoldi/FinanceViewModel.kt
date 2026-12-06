@@ -239,9 +239,9 @@ class FinanceViewModel(
         }
     }
 
-    fun confirmPending(payment: PendingPayment, category: String) {
+    fun confirmPending(payment: PendingPayment, category: String, accountId: Int = payment.accountId) {
         viewModelScope.launch {
-            PaymentInbox.confirm(appContext, payment.id, category)
+            PaymentInbox.confirm(appContext, payment.id, category, accountId)
             _messages.emit("Registrato: ${payment.merchant}")
         }
     }

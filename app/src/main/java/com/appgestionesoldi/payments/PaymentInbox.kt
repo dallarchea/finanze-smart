@@ -16,6 +16,7 @@ import com.appgestionesoldi.R
 import com.appgestionesoldi.Account
 import com.appgestionesoldi.Transaction
 import com.appgestionesoldi.data.SettingsRepository
+import com.appgestionesoldi.data.TransferLinker
 import com.appgestionesoldi.data.database.AppDatabase
 import com.appgestionesoldi.data.database.PendingPayment
 import com.appgestionesoldi.data.database.learn
@@ -65,7 +66,12 @@ object PaymentInbox {
         if (known != raw.merchant.trim()) PaymentDebugLog.log(context, "  nome ricordato: '${raw.merchant}' → '$known'")
         val detected = raw.copy(merchant = known)
 
-        val recentPending = pendingDao.createdSince(now - DUPLICATE_WINDOW_MS)
+        // Il conto è quello della carta nominata nella notifica, altrimenti il principale
+        val accountId = detected.cardDigits?.let { card ->
+            db.accountDao().getAll().firstOrNull { card in it.cardList }?.id
+        } ?: Account.MAIN_ID
+
+        val recentPending = pendingDao.createdSince(accountId, now - DUPLICATE_WINDOW_MS)
         val samePending = recentPending.firstOrNull { abs(it.amount - detected.amount) < 0.005 }
         if (samePending != null) {
             // La banca tronca il nome, il wallet no: teniamo il più completo e lo ricordiamo
@@ -84,7 +90,7 @@ object PaymentInbox {
         }
 
         val today = LocalDate.now()
-        val recentConfirmed = db.transactionDao().getBySourceBetween(Account.MAIN_ID, Transaction.SOURCE_WALLET, today, today)
+        val recentConfirmed = db.transactionDao().getBySourceBetween(accountId,Transaction.SOURCE_WALLET, today, today)
         val sameConfirmed = recentConfirmed.firstOrNull {
             abs(MovementSearch.totalAmount(it) - detected.amount) < 0.005 && PaymentDedup.sameMerchant(it.description, detected.merchant)
         }
@@ -102,14 +108,15 @@ object PaymentInbox {
         }
 
         val category = categorize(db, detected.merchant, detected.amount)
-        val history = db.transactionDao().getFrom(Account.MAIN_ID, today.minusDays(365))
+        val history = db.transactionDao().getFrom(accountId,today.minusDays(365))
         val unusual = SpendingHabits.unusualReason(detected.merchant, category, detected.amount, history, today)
         val autoEnabled = SettingsRepository(context).settings.first().autoRegisterHabitual
 
         // Esercente abituale e importo normale: si registra senza chiedere
         if (autoEnabled && !detected.isIncome && unusual == null && SpendingHabits.isHabitual(detected.merchant, history, today)) {
-            val id = db.transactionDao().insert(newTransaction(detected.amount, detected.merchant, category, now)).toInt()
+            val id = db.transactionDao().insert(newTransaction(detected.amount, detected.merchant, category, now, accountId)).toInt()
             PaymentDebugLog.log(context, "  registrato in automatico #$id categoria=$category (esercente abituale)")
+            TransferLinker.relinkWithRules(db, setOf(id))
             showAutoRegistered(context, id, detected.amount, detected.merchant, category)
             afterChange(context)
             return
@@ -120,7 +127,8 @@ object PaymentInbox {
             merchant = detected.merchant,
             suggestedCategory = category,
             sourceApp = detected.sourceApp,
-            createdAt = now
+            createdAt = now,
+            accountId = accountId
         )
         val id = pendingDao.insert(pending).toInt()
         PaymentDebugLog.log(context, "  in attesa #$id categoria=$category, notifica permessa=${canPostNotifications(context)}" +
@@ -135,7 +143,7 @@ object PaymentInbox {
         db.categoryDao().getAllOnce().map { it.name }
     )
 
-    private fun newTransaction(amount: Double, merchant: String, category: String, createdAt: Long): Transaction {
+    private fun newTransaction(amount: Double, merchant: String, category: String, createdAt: Long, accountId: Int): Transaction {
         val date = Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
         return Transaction(
             date = date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
@@ -143,7 +151,8 @@ object PaymentInbox {
             description = merchant,
             category = category,
             parsedDate = date,
-            source = Transaction.SOURCE_WALLET
+            source = Transaction.SOURCE_WALLET,
+            accountId = accountId
         )
     }
 
@@ -152,11 +161,15 @@ object PaymentInbox {
         com.appgestionesoldi.planner.PlannerAlerts.checkBudgets(context)
     }
 
-    suspend fun confirm(context: Context, id: Int, category: String? = null) {
+    /** [accountId]: il conto scelto nella scheda; senza, quello rilevato dalla notifica. */
+    suspend fun confirm(context: Context, id: Int, category: String? = null, accountId: Int? = null) {
         val db = AppDatabase.getDatabase(context)
         val pending = db.pendingPaymentDao().get(id) ?: return cancelPrompt(context, id)
-        db.transactionDao().insert(newTransaction(pending.amount, pending.merchant, category ?: pending.suggestedCategory, pending.createdAt))
+        val newId = db.transactionDao().insert(
+            newTransaction(pending.amount, pending.merchant, category ?: pending.suggestedCategory, pending.createdAt, accountId ?: pending.accountId)
+        ).toInt()
         db.pendingPaymentDao().delete(id)
+        TransferLinker.relinkWithRules(db, setOf(newId))
         PaymentDebugLog.log(context, "  confermato #$id")
         cancelPrompt(context, id)
         afterChange(context)

@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.appgestionesoldi.Account
 import com.appgestionesoldi.data.database.Category
 import com.appgestionesoldi.data.database.PendingPayment
 import com.appgestionesoldi.ui.components.CategoryAvatar
@@ -170,11 +171,14 @@ fun PaymentTipCard(onEnable: () -> Unit, onDismiss: () -> Unit) {
 fun PendingPaymentCard(
     payment: PendingPayment,
     categories: List<Category>,
-    onConfirm: (String) -> Unit,
+    accounts: List<Account>,
+    onConfirm: (String, Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var category by remember(payment.id) { mutableStateOf(payment.suggestedCategory) }
     var menuOpen by remember { mutableStateOf(false) }
+    var accountId by remember(payment.id) { mutableStateOf(payment.accountId) }
+    var accountMenuOpen by remember { mutableStateOf(false) }
 
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -191,6 +195,20 @@ fun PendingPaymentCard(
                     color = if (payment.amount > 0) AppTheme.finance.income else MaterialTheme.colorScheme.onSurface
                 )
             }
+            if (accounts.size > 1) {
+                Box(Modifier.padding(top = 8.dp)) {
+                    AssistChip(
+                        onClick = { accountMenuOpen = true },
+                        label = { Text(accounts.firstOrNull { it.id == accountId }?.displayName ?: "Conto") },
+                        trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = "Cambia conto", modifier = Modifier.size(18.dp)) }
+                    )
+                    DropdownMenu(expanded = accountMenuOpen, onDismissRequest = { accountMenuOpen = false }) {
+                        accounts.forEach { a ->
+                            DropdownMenuItem(text = { Text(a.displayName) }, onClick = { accountId = a.id; accountMenuOpen = false })
+                        }
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     AssistChip(
@@ -206,7 +224,7 @@ fun PendingPaymentCard(
                     }
                 }
                 TextButton(onClick = onDismiss) { Text("Ignora") }
-                Button(onClick = { onConfirm(category) }) { Text("Registra") }
+                Button(onClick = { onConfirm(category, accountId) }) { Text("Registra") }
             }
         }
     }

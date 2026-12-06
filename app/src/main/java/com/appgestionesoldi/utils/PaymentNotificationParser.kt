@@ -1,7 +1,7 @@
 package com.appgestionesoldi.utils
 
 /** Movimento riconosciuto in una notifica: [amount] negativo = spesa, positivo = entrata (es. stipendio). */
-data class DetectedPayment(val amount: Double, val merchant: String, val sourceApp: String) {
+data class DetectedPayment(val amount: Double, val merchant: String, val sourceApp: String, val cardDigits: String? = null) {
     val isIncome get() = amount > 0
 }
 
@@ -60,8 +60,9 @@ object PaymentNotificationParser {
         val amount = parseAmount(match.groupValues[1].ifEmpty { match.groupValues[2] }.replace(" ", ""))
         if (amount <= 0.0) return null
 
-        return if (incoming) DetectedPayment(amount, extractPayer(t, body), source.name)
-        else DetectedPayment(-amount, extractMerchant(t, body, source.name), source.name)
+        val card = AccountMatcher.cardDigitsIn(all)
+        return if (incoming) DetectedPayment(amount, extractPayer(t, body), source.name, card)
+        else DetectedPayment(-amount, extractMerchant(t, body, source.name), source.name, card)
     }
 
     private val payerAfter = Regex("""\b(?:da|dall[ao]?|ordinante:?)\s+(.+?)(?:\s+con\s|\s+il\s|\s+sul\s|\s+per\s|[,.;]\s|\s*$)""", RegexOption.IGNORE_CASE)

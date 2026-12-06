@@ -17,6 +17,12 @@ class PaymentNotificationParserTest {
     }
 
     @Test
+    fun `cifre della carta dalla notifica`() {
+        assertEquals("1234", PaymentNotificationParser.parse(wallet, "Bar Centrale", "4,50 € con Visa •••• 1234")!!.cardDigits)
+        assertNull(PaymentNotificationParser.parse(wallet, "Esselunga", "€12,00")!!.cardDigits)
+    }
+
+    @Test
     fun `importi in formati diversi`() {
         assertEquals(-12.0, PaymentNotificationParser.parse(wallet, "Esselunga", "€12,00")!!.amount, 0.001)
         assertEquals(-1234.56, PaymentNotificationParser.parse(wallet, "Mediaworld", "€ 1.234,56 con Mastercard")!!.amount, 0.001)

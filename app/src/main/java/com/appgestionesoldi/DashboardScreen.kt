@@ -84,6 +84,7 @@ fun DashboardScreen(
     val allCategories by viewModel.allCategories.collectAsState(initial = emptyList())
     var openCategory by remember { mutableStateOf<String?>(null) }
     val pending by viewModel.pendingPayments.collectAsState(initial = emptyList())
+    val accounts by viewModel.accounts.collectAsState()
     val openCredits by viewModel.openCredits.collectAsState(initial = emptyList())
     val settings by viewModel.settings.collectAsState()
     val upcoming by viewModel.upcoming.collectAsState(initial = null)
@@ -123,7 +124,8 @@ fun DashboardScreen(
                 PendingPaymentCard(
                     payment = p,
                     categories = allCategories,
-                    onConfirm = { cat -> viewModel.confirmPending(p, cat) },
+                    accounts = accounts,
+                    onConfirm = { cat, accountId -> viewModel.confirmPending(p, cat, accountId) },
                     onDismiss = { viewModel.dismissPending(p) }
                 )
             }

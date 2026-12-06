@@ -5,6 +5,7 @@ import com.appgestionesoldi.Transaction
 import com.appgestionesoldi.data.database.AppDatabase
 import com.appgestionesoldi.utils.AccountMatcher
 import com.appgestionesoldi.utils.Categories
+import com.appgestionesoldi.utils.Categorizer
 import java.time.LocalDate
 
 /**
@@ -24,6 +25,14 @@ object TransferLinker {
         if (accounts.size < 2) return
         val updates = relinkPlan(accounts, db.transactionDao().getAll(), newIds, autoCategory)
         if (updates.isNotEmpty()) db.transactionDao().updateAll(updates)
+    }
+
+    /** Come [relink], con la categoria automatica calcolata dalle regole e dalle categorie salvate. */
+    suspend fun relinkWithRules(db: AppDatabase, newIds: Set<Int>) {
+        if (newIds.isEmpty()) return
+        val rules = db.categoryRuleDao().getAll()
+        val categoryNames = db.categoryDao().getAllOnce().map { it.name }
+        relink(db, newIds) { Categorizer.categorize(it.description, it.amount, null, rules, categoryNames) }
     }
 
     /** Parte pura di [relink]: i movimenti da aggiornare, già con la nuova categoria. */

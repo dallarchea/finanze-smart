@@ -29,9 +29,11 @@ object BackupJson {
         .put("annualRatePercent", a.annualRatePercent).put("startBalance", a.startBalance)
         .put("startBalanceDate", a.startBalanceDate?.toString() ?: JSONObject.NULL)
 
+    /** Il conto con id 1 è sempre il principale, qualunque cosa dica il file; senza tipo, un altro conto è di risparmio. */
     fun accountFromJson(o: JSONObject): Account = Account(
         id = o.getInt("id"), number = o.optString("number", ""), alias = o.optString("alias", ""),
-        type = o.optString("type", Account.TYPE_SAVINGS), cards = o.optString("cards", ""),
+        type = if (o.getInt("id") == Account.MAIN_ID) Account.TYPE_MAIN else o.optString("type", Account.TYPE_SAVINGS),
+        cards = o.optString("cards", ""),
         annualRatePercent = o.optDouble("annualRatePercent", 0.0), startBalance = o.optDouble("startBalance", 0.0),
         startBalanceDate = o.optDate("startBalanceDate"),
     )
@@ -44,6 +46,12 @@ object BackupJson {
 
     /** Conto di un movimento: un backup vecchio, senza "accountId", lo mette sul principale. */
     fun transactionAccountId(o: JSONObject): Int = o.optInt("accountId", Account.MAIN_ID)
+
+    /** I movimenti di un conto che non c'è fra quelli ripristinati ([accountIds]) passano al principale. */
+    fun remapOrphanAccounts(transactions: List<Transaction>, accountIds: Set<Int>): List<Transaction> {
+        val known = accountIds + Account.MAIN_ID
+        return transactions.map { if (it.accountId in known) it else it.copy(accountId = Account.MAIN_ID) }
+    }
 
     fun transactionToJson(it: Transaction): JSONObject =
         JSONObject().put("date", it.date).put("amount", it.amount).put("description", it.description)
@@ -121,7 +129,10 @@ object Backup {
 
         // Prima si legge tutto: se il file è rovinato i dati attuali restano intatti
         val accounts = BackupJson.accountsFromRoot(root)
-        val transactions = root.optJSONArray("transactions").objects().map(BackupJson::transactionFromJson)
+        val transactions = BackupJson.remapOrphanAccounts(
+            root.optJSONArray("transactions").objects().map(BackupJson::transactionFromJson),
+            accounts.map { it.id }.toSet()
+        )
         val categories = root.optJSONArray("categories").objects().map { Category(name = it.getString("name"), budget = it.optDouble("budget", 0.0)) }
         val rules = root.optJSONArray("rules").objects().map { CategoryRule(it.getString("merchantKey"), it.getString("category")) }
         val aliases = root.optJSONArray("aliases").objects().map { com.appgestionesoldi.data.database.MerchantAlias(it.getString("rawName"), it.getString("name")) }

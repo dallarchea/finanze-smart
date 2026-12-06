@@ -49,6 +49,27 @@ class BackupJsonTest {
     }
 
     @Test
+    fun tipoMancanteEContoPrincipaleSempreMain() {
+        val parsed = JSONObject().put("accounts", JSONArray()
+            .put(JSONObject().put("id", Account.MAIN_ID).put("type", Account.TYPE_SAVINGS))
+            .put(JSONObject().put("id", 3))
+        )
+        val accounts = BackupJson.accountsFromRoot(parsed)
+        assertEquals(Account.TYPE_MAIN, accounts.first { it.id == Account.MAIN_ID }.type)
+        assertEquals(Account.TYPE_SAVINGS, accounts.first { it.id == 3 }.type)
+        val mainOnly = BackupJson.accountFromJson(JSONObject().put("id", Account.MAIN_ID))
+        assertEquals(Account.TYPE_MAIN, mainOnly.type)
+    }
+
+    @Test
+    fun movimentiDiContiAssentiVannoSulPrincipale() {
+        val txs = listOf(tx(1, -10.0), tx(3, 50.0), tx(7, 20.0))
+        val remapped = BackupJson.remapOrphanAccounts(txs, setOf(3))
+        assertEquals(listOf(Account.MAIN_ID, 3, Account.MAIN_ID), remapped.map { it.accountId })
+        assertEquals(listOf(-10.0, 50.0, 20.0), remapped.map { it.amount })
+    }
+
+    @Test
     fun gliIdSiConservano() {
         val parsed = JSONObject(JSONObject().put("accounts", JSONArray(listOf(main, savings).map(BackupJson::accountToJson))).toString())
         val accounts = BackupJson.accountsFromRoot(parsed)

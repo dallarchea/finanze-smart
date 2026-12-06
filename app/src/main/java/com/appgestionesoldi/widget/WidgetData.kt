@@ -1,6 +1,7 @@
 package com.appgestionesoldi.widget
 
 import android.content.Context
+import com.appgestionesoldi.Account
 import com.appgestionesoldi.Transaction
 import com.appgestionesoldi.data.FinanceCycle
 import com.appgestionesoldi.data.SettingsRepository
@@ -49,7 +50,7 @@ object WidgetData {
             .distinctUntilChanged()
         // Sei cicli di storico: servono a riconoscere le uscite ricorrenti ancora da arrivare
         val transactions = cycle.flatMapLatest { c ->
-            combine(db.transactionDao().getTransactionsFrom(c.getPeriodStart(-6)), db.savingsGoalDao().observeAll()) { all, goals ->
+            combine(db.transactionDao().getTransactionsFrom(Account.MAIN_ID, c.getPeriodStart(-6)), db.savingsGoalDao().observeAll()) { all, goals ->
                 val start = c.getPeriodStart()
                 val end = c.getPeriodEnd()
                 val current = all.filter { t -> t.parsedDate?.let { !it.isBefore(start) && !it.isAfter(end) } == true }

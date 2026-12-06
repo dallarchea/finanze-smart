@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Update
+import com.appgestionesoldi.Account
 import kotlinx.coroutines.flow.Flow
 
 /** Pagamento rilevato da una notifica, in attesa di conferma dell'utente. */
@@ -17,6 +18,8 @@ data class PendingPayment(
     val suggestedCategory: String,
     val sourceApp: String,       // nome leggibile, es. "Google Wallet"
     val createdAt: Long,         // epoch millis
+    val accountId: Int = Account.MAIN_ID,
+    val cardDigits: String? = null, // cifre di una carta registrata nominata nella notifica; null = conto per ripiego
 )
 
 @Dao

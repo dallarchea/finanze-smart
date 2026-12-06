@@ -7,22 +7,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ColumnDetectorTest {
-    private val intesaHeaders = listOf(
+    private val formatoConCategoriaHeaders = listOf(
         "Data", "Operazione", "Dettagli", "Conto o carta", "Contabilizzazione", "Categoria ", "Valuta", "Importo"
     )
 
-    private fun intesaRow(i: Int) = listOf(
+    private fun formatoConCategoriaRow(i: Int) = listOf(
         "0${i}/12/2026", "Pagamento Tramite Pos", "Negozio Numero $i Milano", "Conto 1000/00003696",
         if (i % 2 == 0) "CONTABILIZZATO" else "NON CONTABILIZZATO", "Ristoranti e bar", "EUR", "-${i},5"
     )
 
-    private val intesaRows = (1..6).map { intesaRow(it) }
-    private val intesaMapping = ColumnMapping(date = 0, amount = 7, description = 2, category = 5, status = 4)
+    private val formatoConCategoriaRows = (1..6).map { formatoConCategoriaRow(it) }
+    private val formatoConCategoriaMapping = ColumnMapping(date = 0, amount = 7, description = 2, category = 5, status = 4, account = 3)
 
     @Test
-    fun `riconosce il formato Intesa`() {
-        val result = ColumnDetector.detect(intesaHeaders, intesaRows)
-        assertEquals(intesaMapping, result.mapping)
+    fun `riconosce il formato con categoria`() {
+        val result = ColumnDetector.detect(formatoConCategoriaHeaders, formatoConCategoriaRows)
+        assertEquals(formatoConCategoriaMapping, result.mapping)
         assertTrue(result.confident)
     }
 
@@ -67,12 +67,12 @@ class ColumnDetectorTest {
 
     @Test
     fun `righe di totale e vuote non confondono`() {
-        val rows = intesaRows + listOf(
+        val rows = formatoConCategoriaRows + listOf(
             listOf("", "", "", "", "", "", "Saldo contabile", "1.234,56"),
             emptyList()
         )
-        val result = ColumnDetector.detect(intesaHeaders, rows)
-        assertEquals(intesaMapping, result.mapping)
+        val result = ColumnDetector.detect(formatoConCategoriaHeaders, rows)
+        assertEquals(formatoConCategoriaMapping, result.mapping)
     }
 
     @Test
@@ -112,6 +112,13 @@ class ColumnDetectorTest {
     }
 
     @Test
+    fun `importo con valuta come testo`() {
+        val headers = listOf("Data valuta", "Data", "Causale", "Movimento", "Beneficiario", "Importo")
+        val rows = (1..6).map { listOf("0$it/11/2026", "0$it/11/2026", "Negozio Demo $it", "Pagamento con carta", "-", "-$it.5 EUR") }
+        assertEquals(ColumnMapping(date = 1, amount = 5, description = 2), ColumnDetector.detect(headers, rows).mapping)
+    }
+
+    @Test
     fun `isPending`() {
         assertTrue(ColumnDetector.isPending("NON CONTABILIZZATO"))
         assertTrue(ColumnDetector.isPending("In attesa"))
@@ -124,5 +131,19 @@ class ColumnDetectorTest {
     @Test
     fun `signature`() {
         assertEquals("data|importo|categoria", ColumnDetector.signature(listOf(" Data ", "Importo  ", "Categoria ")))
+    }
+
+    @Test
+    fun `colonna conto o carta`() {
+        assertEquals(3, ColumnDetector.detect(formatoConCategoriaHeaders, formatoConCategoriaRows).mapping?.account)
+    }
+
+    @Test
+    fun `saldo conto numerico non e la colonna del conto`() {
+        val headers = listOf("Data", "Descrizione", "Importo", "Saldo conto")
+        val rows = (1..6).map { i -> listOf("0$i/12/2026", "Negozio Numero $i", "-$i,50", "${1000 - i * 7},25") }
+        val mapping = ColumnDetector.detect(headers, rows).mapping
+        assertEquals(2, mapping?.amount)
+        assertNull(mapping?.account)
     }
 }

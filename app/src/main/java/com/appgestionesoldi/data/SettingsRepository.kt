@@ -7,10 +7,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.appgestionesoldi.ui.theme.ThemeMode
-import com.appgestionesoldi.utils.ColumnMapping
+import com.appgestionesoldi.utils.SavedFormat
 import com.appgestionesoldi.utils.StatementFormats
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -32,9 +33,12 @@ interface SettingsStore {
     suspend fun dismissPaymentTip()
     suspend fun setAppLock(enabled: Boolean) {}
     suspend fun setAutoRegisterHabitual(enabled: Boolean) {}
-    suspend fun savedMapping(signature: String): ColumnMapping? = null
-    suspend fun saveMapping(signature: String, mapping: ColumnMapping) {}
+    suspend fun savedFormat(signature: String): SavedFormat? = null
+    suspend fun saveFormat(signature: String, format: SavedFormat) {}
     suspend fun forgetMappings() {}
+    /** L'ultimo conto aperto, null se mai scelto. */
+    val openAccountId: Flow<Int?> get() = flowOf(null)
+    suspend fun setOpenAccountId(id: Int) {}
 }
 
 class SettingsRepository(private val context: Context) : SettingsStore {
@@ -44,6 +48,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
     private val appLockKey = booleanPreferencesKey("app_lock")
     private val autoRegisterKey = booleanPreferencesKey("auto_register_habitual")
     private val formatsKey = stringPreferencesKey("statement_formats")
+    private val openAccountKey = intPreferencesKey("open_account_id")
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
@@ -75,18 +80,24 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         context.dataStore.edit { it[autoRegisterKey] = enabled }
     }
 
-    override suspend fun savedMapping(signature: String): ColumnMapping? =
+    override suspend fun savedFormat(signature: String): SavedFormat? =
         StatementFormats.decode(context.dataStore.data.first()[formatsKey])[signature]
 
-    override suspend fun saveMapping(signature: String, mapping: ColumnMapping) {
+    override suspend fun saveFormat(signature: String, format: SavedFormat) {
         context.dataStore.edit { prefs ->
             val all = StatementFormats.decode(prefs[formatsKey]).toMutableMap()
-            all[signature] = mapping
+            all[signature] = format
             prefs[formatsKey] = StatementFormats.encode(all)
         }
     }
 
     override suspend fun forgetMappings() {
         context.dataStore.edit { it.remove(formatsKey) }
+    }
+
+    override val openAccountId: Flow<Int?> = context.dataStore.data.map { it[openAccountKey] }
+
+    override suspend fun setOpenAccountId(id: Int) {
+        context.dataStore.edit { it[openAccountKey] = id }
     }
 }

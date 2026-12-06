@@ -53,7 +53,7 @@ private val dateFormatters: List<Pair<DateTimeFormatter, DateTimeFormatter>> =
 fun parseAmount(amountStr: String): Double = parseAmountOrNull(amountStr) ?: 0.0
 
 fun parseAmountOrNull(amountStr: String): Double? {
-    var clean = amountStr.replace("€", "").replace(" ", "").trim()
+    var clean = amountStr.replace("€", "").replace(Regex("EUR", RegexOption.IGNORE_CASE), "").replace(" ", "").trim()
     if (clean.contains(",") && clean.indexOf(",") > clean.lastIndexOf(".")) {
         clean = clean.replace(".", "").replace(",", ".")
     } else if (clean.contains(",") && clean.indexOf(".") > clean.lastIndexOf(",")) {
@@ -106,7 +106,8 @@ fun StatementTable.toImportedRows(mapping: ColumnMapping): List<ImportedRow> {
         val desc = row.getOrNull(mapping.description) ?: ""
         val cat = mapping.category?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotEmpty() }
         val status = mapping.status?.let { row.getOrNull(it) }
-        list.add(ImportedRow(date, amount, desc, cat, ColumnDetector.isPending(status)))
+        val accountCell = mapping.account?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotEmpty() }
+        list.add(ImportedRow(date, amount, desc, cat, ColumnDetector.isPending(status), accountCell))
     }
     return list
 }

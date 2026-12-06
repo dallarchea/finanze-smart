@@ -640,8 +640,10 @@ private fun SplitSection(
 fun CsvMappingDialog(
     table: StatementTable,
     initial: ColumnMapping?,
+    accounts: List<com.appgestionesoldi.Account>,
+    defaultAccountId: Int,
     onDismiss: () -> Unit,
-    onConfirm: (ColumnMapping) -> Unit
+    onConfirm: (ColumnMapping, Int) -> Unit
 ) {
     val columnCount = maxOf(table.headers.size, table.rows.maxOfOrNull { it.size } ?: 0)
     val labels = (0 until columnCount).map { i -> table.headers.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "Colonna ${i + 1}" }
@@ -657,6 +659,8 @@ fun CsvMappingDialog(
     var description by remember(table) { mutableStateOf<Int?>(initial?.description ?: 2.takeIf { columnCount > 2 }) }
     var category by remember(table) { mutableStateOf(initial?.category) }
     var status by remember(table) { mutableStateOf(initial?.status) }
+    var accountColumn by remember(table) { mutableStateOf(initial?.account) }
+    var accountId by remember(table) { mutableStateOf(defaultAccountId) }
     val required = listOf(date, amount, description)
     val valid = required.all { it != null } && required.toSet().size == 3
 
@@ -675,11 +679,15 @@ fun CsvMappingDialog(
                 MappingDropdown("Descrizione", labels, description, example(description), null) { description = it }
                 MappingDropdown("Categoria della banca (facoltativa)", labels, category, example(category), "Nessuna (automatica)") { category = it }
                 MappingDropdown("Stato (facoltativo)", labels, status, example(status), "Nessuno") { status = it }
+                MappingDropdown("Conto o carta (facoltativa)", labels, accountColumn, example(accountColumn), "Nessuna") { accountColumn = it }
+                MappingDropdown("Conto", accounts.map { it.displayName }, accounts.indexOfFirst { it.id == accountId }.takeIf { it >= 0 }, null, null) { i ->
+                    i?.let { accounts.getOrNull(it) }?.let { accountId = it.id }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(ColumnMapping(date!!, amount!!, description!!, category, status)) },
+                onClick = { onConfirm(ColumnMapping(date!!, amount!!, description!!, category, status, accountColumn), accountId) },
                 enabled = valid
             ) { Text("Importa") }
         },

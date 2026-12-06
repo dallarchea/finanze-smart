@@ -75,7 +75,13 @@ fun amountColor(amount: Double): Color =
     if (amount >= 0) AppTheme.finance.income else MaterialTheme.colorScheme.onSurface
 
 @Composable
-fun TransactionRow(transaction: Transaction, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun TransactionRow(
+    transaction: Transaction,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    /** Testo al posto della categoria (es. "Versato" per un giroconto nel conto di risparmio). */
+    categoryLabel: String? = null,
+) {
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -93,17 +99,29 @@ fun TransactionRow(transaction: Transaction, modifier: Modifier = Modifier, onCl
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                "${transaction.category} · ${transaction.date}" +
-                    (if (transaction.source == Transaction.SOURCE_PROVISIONAL) " · provvisorio" else "") + when {
-                    transaction.sharedAmount <= 0 -> ""
-                    transaction.isOpenCredit -> " · ${transaction.sharedWith ?: "altri"} ti deve ${com.appgestionesoldi.ui.formatEuro(transaction.sharedAmount)}"
-                    else -> " · diviso"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
+            // la categoria (o "Versato da …") si accorcia, la data resta sempre visibile
+            Row {
+                Text(
+                    categoryLabel ?: transaction.category,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text(
+                    " · ${transaction.date}" +
+                        (if (transaction.source == Transaction.SOURCE_PROVISIONAL) " · provvisorio" else "") + when {
+                        transaction.sharedAmount <= 0 -> ""
+                        transaction.isOpenCredit -> " · ${transaction.sharedWith ?: "altri"} ti deve ${com.appgestionesoldi.ui.formatEuro(transaction.sharedAmount)}"
+                        else -> " · diviso"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Text(
             formatSignedEuro(transaction.amount),

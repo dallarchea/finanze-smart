@@ -13,6 +13,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.appgestionesoldi.Account
 import com.appgestionesoldi.MainActivity
 import com.appgestionesoldi.R
 import com.appgestionesoldi.data.FinanceCycle
@@ -62,7 +63,7 @@ object PlannerAlerts {
     /** Avvisa degli aumenti di prezzo dei pagamenti ricorrenti, una volta per ciascun nuovo prezzo. */
     suspend fun checkPriceChanges(context: Context, today: LocalDate = LocalDate.now()) = mutex.withLock {
         val app = context.applicationContext
-        val transactions = AppDatabase.getDatabase(app).transactionDao().getAll()
+        val transactions = AppDatabase.getDatabase(app).transactionDao().getAllForAccount(Account.MAIN_ID)
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val known = prefs.getStringSet("prices", emptySet())!!
         val fresh = com.appgestionesoldi.utils.PriceChanges.detect(transactions, today).filter { it.key !in known }
@@ -86,7 +87,7 @@ object PlannerAlerts {
         val cycle = FinanceCycle(salaryDay = SettingsRepository(app).settings.first().salaryDay)
         val today = now.toLocalDate()
         val from = minOf(today.minusWeeks(9), cycle.getPeriodStart(-6, today))
-        val transactions = db.transactionDao().getAll().filter { t -> t.parsedDate?.isBefore(from) == false }
+        val transactions = db.transactionDao().getFrom(Account.MAIN_ID, from)
         val report = WeeklySummary.build(transactions, today)
         prefs.edit().putString("weekly", monday.toString()).apply()
         if (report == null) return@withLock
@@ -104,7 +105,7 @@ object PlannerAlerts {
         if (budgets.isEmpty()) return@withLock
         val cycle = FinanceCycle(salaryDay = SettingsRepository(app).settings.first().salaryDay)
         val start = cycle.getPeriodStart(0)
-        val spent = db.transactionDao().getAll()
+        val spent = db.transactionDao().getAllForAccount(Account.MAIN_ID)
             .filter { t -> t.parsedDate?.let { !it.isBefore(start) && !it.isAfter(cycle.getPeriodEnd(0)) } == true }
             .groupBy { it.category }
             .mapValues { (_, list) -> (-list.sumOf { it.amount }).coerceAtLeast(0.0) }

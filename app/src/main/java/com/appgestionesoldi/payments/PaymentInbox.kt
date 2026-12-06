@@ -13,17 +13,21 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.appgestionesoldi.MainActivity
 import com.appgestionesoldi.R
+import com.appgestionesoldi.Account
 import com.appgestionesoldi.Transaction
 import com.appgestionesoldi.data.SettingsRepository
+import com.appgestionesoldi.data.TransferLinker
 import com.appgestionesoldi.data.database.AppDatabase
 import com.appgestionesoldi.data.database.PendingPayment
 import com.appgestionesoldi.data.database.learn
 import com.appgestionesoldi.data.database.resolve
 import com.appgestionesoldi.ui.formatEuro
+import com.appgestionesoldi.utils.AccountMatcher
 import com.appgestionesoldi.utils.Categorizer
 import com.appgestionesoldi.utils.DetectedPayment
 import com.appgestionesoldi.utils.MovementSearch
 import com.appgestionesoldi.utils.PaymentDedup
+import com.appgestionesoldi.utils.PaymentNotificationParser
 import com.appgestionesoldi.utils.SpendingHabits
 import com.appgestionesoldi.widget.FinanceWidgets
 import kotlinx.coroutines.flow.first
@@ -64,16 +68,35 @@ object PaymentInbox {
         if (known != raw.merchant.trim()) PaymentDebugLog.log(context, "  nome ricordato: '${raw.merchant}' → '$known'")
         val detected = raw.copy(merchant = known)
 
+        // Il conto è quello della carta nominata nella notifica, altrimenti il principale
+        val accounts = db.accountDao().getAll()
+        val cardAccount = AccountMatcher.cardAccountForDigits(detected.cardDigits, accounts)
+        val accountId = cardAccount ?: Account.MAIN_ID
+        // Banca e wallet possono nominare carte diverse (o nessuna): il doppione si cerca anche fra i conti
+        val searchIds = if (cardAccount == null) accounts.map { it.id }.toSet() + Account.MAIN_ID
+        else setOf(cardAccount, Account.MAIN_ID)
+
         val recentPending = pendingDao.createdSince(now - DUPLICATE_WINDOW_MS)
-        val samePending = recentPending.firstOrNull { abs(it.amount - detected.amount) < 0.005 }
+        val samePending = recentPending.firstOrNull {
+            abs(it.amount - detected.amount) < 0.005 && AccountMatcher.canMergePending(cardAccount, it.accountId, it.cardDigits)
+        }
         if (samePending != null) {
             // La banca tronca il nome, il wallet no: teniamo il più completo e lo ricordiamo
             val betterName = PaymentDedup.moreComplete(samePending.merchant, detected.merchant)
-            if (betterName != null) {
-                aliases.learn(samePending.merchant, betterName)
-                val updated = samePending.copy(merchant = betterName, suggestedCategory = categorize(db, betterName, detected.amount))
+            // il gemello senza carta riconosciuta prende conto e carta della notifica che la nomina
+            val adoptCard = cardAccount != null && samePending.cardDigits == null
+            val newAccount = if (adoptCard) cardAccount!! else samePending.accountId
+            if (betterName != null || adoptCard) {
+                val name = betterName ?: samePending.merchant
+                if (betterName != null) aliases.learn(samePending.merchant, betterName)
+                val updated = samePending.copy(
+                    merchant = name,
+                    suggestedCategory = if (betterName != null) categorize(db, name, detected.amount) else samePending.suggestedCategory,
+                    accountId = newAccount,
+                    cardDigits = if (adoptCard) detected.cardDigits else samePending.cardDigits
+                )
                 pendingDao.update(updated)
-                PaymentDebugLog.log(context, "  unito a #${updated.id}: nome '${updated.merchant}', categoria=${updated.suggestedCategory}")
+                PaymentDebugLog.log(context, "  unito a #${updated.id}: nome '${updated.merchant}', categoria=${updated.suggestedCategory}, conto=${updated.accountId}")
                 showPrompt(context, updated, note = null)
                 FinanceWidgets.refresh(context)
             } else {
@@ -83,17 +106,23 @@ object PaymentInbox {
         }
 
         val today = LocalDate.now()
-        val recentConfirmed = db.transactionDao().getBySourceBetween(Transaction.SOURCE_WALLET, today, today)
+        val recentConfirmed = searchIds.flatMap { db.transactionDao().getBySourceBetween(it, Transaction.SOURCE_WALLET, today, today) }
         val sameConfirmed = recentConfirmed.firstOrNull {
             abs(MovementSearch.totalAmount(it) - detected.amount) < 0.005 && PaymentDedup.sameMerchant(it.description, detected.merchant)
         }
         if (sameConfirmed != null) {
             // già registrato (anche in automatico): se ora abbiamo il nome intero, lo aggiorniamo
             val betterName = PaymentDedup.moreComplete(sameConfirmed.description, detected.merchant)
-            if (betterName != null) {
-                aliases.learn(sameConfirmed.description, betterName)
-                db.transactionDao().update(sameConfirmed.copy(description = betterName))
-                PaymentDebugLog.log(context, "  già registrato #${sameConfirmed.id}: nome aggiornato a '$betterName'")
+            val newAccount = cardAccount ?: sameConfirmed.accountId
+            if (betterName != null || newAccount != sameConfirmed.accountId) {
+                if (betterName != null) aliases.learn(sameConfirmed.description, betterName)
+                db.transactionDao().update(sameConfirmed.copy(
+                    description = betterName ?: sameConfirmed.description, accountId = newAccount,
+                    // il gemello che nomina la carta dice che è un pagamento con carta
+                    isCardPayment = sameConfirmed.isCardPayment || PaymentNotificationParser.isCardPayment(detected.sourceApp, detected.cardDigits)
+                ))
+                PaymentDebugLog.log(context, "  già registrato #${sameConfirmed.id}: nome '${betterName ?: sameConfirmed.description}', conto=$newAccount")
+                if (newAccount != sameConfirmed.accountId) TransferLinker.relinkWithRules(db, setOf(sameConfirmed.id))
             } else {
                 PaymentDebugLog.log(context, "  saltato: già registrato oggi")
             }
@@ -101,14 +130,16 @@ object PaymentInbox {
         }
 
         val category = categorize(db, detected.merchant, detected.amount)
-        val history = db.transactionDao().getFrom(today.minusDays(365))
+        val history = db.transactionDao().getFrom(accountId, today.minusDays(365))
         val unusual = SpendingHabits.unusualReason(detected.merchant, category, detected.amount, history, today)
         val autoEnabled = SettingsRepository(context).settings.first().autoRegisterHabitual
 
         // Esercente abituale e importo normale: si registra senza chiedere
         if (autoEnabled && !detected.isIncome && unusual == null && SpendingHabits.isHabitual(detected.merchant, history, today)) {
-            val id = db.transactionDao().insert(newTransaction(detected.amount, detected.merchant, category, now)).toInt()
+            val isCard = PaymentNotificationParser.isCardPayment(detected.sourceApp, detected.cardDigits)
+            val id = db.transactionDao().insert(newTransaction(detected.amount, detected.merchant, category, now, accountId, isCard)).toInt()
             PaymentDebugLog.log(context, "  registrato in automatico #$id categoria=$category (esercente abituale)")
+            TransferLinker.relinkWithRules(db, setOf(id))
             showAutoRegistered(context, id, detected.amount, detected.merchant, category)
             afterChange(context)
             return
@@ -119,7 +150,9 @@ object PaymentInbox {
             merchant = detected.merchant,
             suggestedCategory = category,
             sourceApp = detected.sourceApp,
-            createdAt = now
+            createdAt = now,
+            accountId = accountId,
+            cardDigits = if (cardAccount != null) detected.cardDigits else null
         )
         val id = pendingDao.insert(pending).toInt()
         PaymentDebugLog.log(context, "  in attesa #$id categoria=$category, notifica permessa=${canPostNotifications(context)}" +
@@ -134,7 +167,9 @@ object PaymentInbox {
         db.categoryDao().getAllOnce().map { it.name }
     )
 
-    private fun newTransaction(amount: Double, merchant: String, category: String, createdAt: Long): Transaction {
+    private fun newTransaction(
+        amount: Double, merchant: String, category: String, createdAt: Long, accountId: Int, isCardPayment: Boolean,
+    ): Transaction {
         val date = Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
         return Transaction(
             date = date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
@@ -142,7 +177,9 @@ object PaymentInbox {
             description = merchant,
             category = category,
             parsedDate = date,
-            source = Transaction.SOURCE_WALLET
+            source = Transaction.SOURCE_WALLET,
+            accountId = accountId,
+            isCardPayment = isCardPayment
         )
     }
 
@@ -151,11 +188,18 @@ object PaymentInbox {
         com.appgestionesoldi.planner.PlannerAlerts.checkBudgets(context)
     }
 
-    suspend fun confirm(context: Context, id: Int, category: String? = null) {
+    /** [accountId]: il conto scelto nella scheda; senza, quello rilevato dalla notifica. */
+    suspend fun confirm(context: Context, id: Int, category: String? = null, accountId: Int? = null) {
         val db = AppDatabase.getDatabase(context)
         val pending = db.pendingPaymentDao().get(id) ?: return cancelPrompt(context, id)
-        db.transactionDao().insert(newTransaction(pending.amount, pending.merchant, category ?: pending.suggestedCategory, pending.createdAt))
+        val newId = db.transactionDao().insert(
+            newTransaction(
+                pending.amount, pending.merchant, category ?: pending.suggestedCategory, pending.createdAt, accountId ?: pending.accountId,
+                isCardPayment = PaymentNotificationParser.isCardPayment(pending.sourceApp, pending.cardDigits)
+            )
+        ).toInt()
         db.pendingPaymentDao().delete(id)
+        TransferLinker.relinkWithRules(db, setOf(newId))
         PaymentDebugLog.log(context, "  confermato #$id")
         cancelPrompt(context, id)
         afterChange(context)
@@ -204,7 +248,7 @@ object PaymentInbox {
             .setContentTitle(if (note != null) "Spesa insolita: ${formatEuro(p.amount)}" else title)
             .setContentText(text)
             .apply { if (note != null) setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$note. Registrarla?")) }
-            .setSubText(p.sourceApp)
+            .setSubText(PaymentNotificationParser.displaySourceApp(p.sourceApp))
             .setContentIntent(openApp(context, p.id))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)

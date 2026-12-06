@@ -5,7 +5,9 @@ data class ColumnMapping(
     val amount: Int,
     val description: Int,
     val category: Int? = null,
-    val status: Int? = null
+    val status: Int? = null,
+    /** Colonna "Conto o carta": dice a quale conto appartiene ogni riga (facoltativa). */
+    val account: Int? = null
 )
 
 data class DetectedColumns(val mapping: ColumnMapping?, val confident: Boolean)
@@ -14,7 +16,7 @@ object ColumnDetector {
     private const val THRESHOLD_NUM = 4
     private const val LENIENT_NUM = 3
     private const val THRESHOLD_DEN = 5
-    private val numberRegex = Regex("""^[+-]?€?[+-]?\d[\d.,]*€?$""")
+    private val numberRegex = Regex("""^[+-]?(€|EUR)?[+-]?\d[\d.,]*(€|EUR)?$""", RegexOption.IGNORE_CASE)
     private val pendingMarkers = listOf("non contabilizz", "da contabilizzare", "in attesa", "pending", "autorizzat")
 
     fun isPending(status: String?): Boolean {
@@ -80,6 +82,13 @@ object ColumnDetector {
             ?: statusCandidates.firstOrNull { c -> nonEmpty[c].distinct().all(looksLikeStatus) }
         status?.let { used.add(it) }
 
+        // solo una colonna di testo: "Saldo conto" con numeri non dice a quale conto va la riga
+        val account = (0 until width).firstOrNull { c ->
+            isTextual(c) && !head[c].contains("contabilizz") &&
+                (head[c].contains("conto") || head[c].contains("carta"))
+        }
+        account?.let { used.add(it) }
+
         val description = (0 until width)
             .filter { isTextual(it) && !mostly(it, ::looksLikeCode) }
             .sortedWith(
@@ -89,7 +98,7 @@ object ColumnDetector {
             .firstOrNull() ?: return DetectedColumns(null, false)
 
         return DetectedColumns(
-            ColumnMapping(dateCol, amountCol, description, category, status),
+            ColumnMapping(dateCol, amountCol, description, category, status, account),
             dateChoice.second && amountChoice.second
         )
     }
@@ -104,7 +113,11 @@ object ColumnDetector {
         return when (named.size) {
             1 -> named[0] to true
             0 -> candidates.first() to false
-            else -> named.first() to false
+            else -> {
+                // Piu colonne con la parola chiave: vince quella con l'intestazione esatta (es. "Data" su "Data valuta").
+                val exact = named.filter { c -> keywords.contains(head[c]) }
+                if (exact.size == 1) exact[0] to true else named.first() to false
+            }
         }
     }
 }

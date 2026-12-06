@@ -2,6 +2,7 @@ package com.appgestionesoldi.debug
 
 import android.content.Context
 import androidx.room.withTransaction
+import com.appgestionesoldi.Account
 import com.appgestionesoldi.Transaction
 import com.appgestionesoldi.data.FinanceCycle
 import com.appgestionesoldi.data.SettingsRepository
@@ -66,8 +67,30 @@ object DemoData {
         val categories = listOf(
             "Entrate" to 0.0, "Spesa" to 380.0, "Ristoranti" to 150.0, "Affitto" to 0.0, "Bollette" to 0.0,
             "Trasporti" to 120.0, "Abbonamenti" to 0.0, "Benessere" to 0.0, "Shopping" to 80.0, "Tempo libero" to 60.0,
-            Categories.SAVINGS to 0.0, "Altre Uscite" to 0.0,
+            Categories.SAVINGS to 0.0, Categories.TRANSFERS to 0.0, Categories.INTEREST to 0.0, "Altre Uscite" to 0.0,
         ).map { (n, b) -> Category(name = n, budget = b) }
+
+        // Un secondo conto che rende il 3%: saldo di partenza 4 mesi fa, i versamenti dal principale
+        // (le uscite "Risparmi" qui sopra), gli interessi di fine mese e qualche pagamento con la sua carta.
+        val savingsStart = today.minusMonths(4)
+        val savingsAccount = Account(
+            number = "1000/00004321", alias = "Conto deposito", type = Account.TYPE_SAVINGS, cards = "4321",
+            annualRatePercent = 3.0, startBalance = 1850.0, startBalanceDate = savingsStart,
+        )
+        val savingsTx = mutableListOf<Transaction>()
+        fun addSavings(date: LocalDate, amount: Double, desc: String, cat: String) {
+            if (date.isAfter(today) || !date.isAfter(savingsStart)) return
+            savingsTx += Transaction(date = date.format(fmt), amount = round(amount * 100) / 100, description = desc, category = cat, parsedDate = date)
+        }
+        tx.filter { it.category == Categories.SAVINGS }.forEach { out ->
+            addSavings(out.parsedDate!!, -out.amount, "Bonifico da Conto principale", Categories.TRANSFERS)
+        }
+        for (back in 4 downTo 1) {
+            val endOfMonth = today.minusMonths(back.toLong()).let { it.withDayOfMonth(it.lengthOfMonth()) }
+            addSavings(endOfMonth, r(3.8, 5.2), "Liquidazione interessi", Categories.INTEREST)
+        }
+        addSavings(today.minusMonths(1).withDayOfMonth(12), -21.0, "Pagamento carta *4321 Amazon", "Shopping")
+        addSavings(today.minusDays(3), -4.0, "Pagamento carta *4321 Bar Centrale", "Ristoranti")
 
         val goals = listOf(
             SavingsGoal(name = "Fondo emergenza", type = SavingsGoal.TYPE_GOAL, target = 4500.0, saved = 2600.0, dueDate = today.plusMonths(9), createdAt = today.minusMonths(10)),
@@ -80,10 +103,15 @@ object DemoData {
         db.withTransaction {
             val sql = db.openHelper.writableDatabase
             listOf("transactions", "categories", "category_rules", "savings_goals", "pending_payments").forEach { sql.execSQL("DELETE FROM $it") }
+            sql.execSQL("DELETE FROM accounts WHERE id != ${Account.MAIN_ID}")
+            sql.execSQL("UPDATE accounts SET alias = 'Conto principale', number = '', cards = '' WHERE id = ${Account.MAIN_ID}")
             db.transactionDao().insertAll(tx)
+            val savingsId = db.accountDao().insert(savingsAccount).toInt()
+            db.transactionDao().insertAll(savingsTx.map { it.copy(accountId = savingsId) })
             categories.forEach { db.categoryDao().insert(it) }
             goals.forEach { db.savingsGoalDao().insert(it) }
         }
         SettingsRepository(context).setSalaryDay(SALARY_DAY)
+        SettingsRepository(context).setOpenAccountId(Account.MAIN_ID)
     }
 }

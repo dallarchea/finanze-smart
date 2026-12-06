@@ -23,6 +23,13 @@ data class Transaction(
     val sharedWith: String? = null,
     /** True quando gli altri ti hanno restituito la loro quota. */
     val sharedSettled: Boolean = false,
+    /** Il conto a cui appartiene il movimento. */
+    val accountId: Int = Account.MAIN_ID,
+    /**
+     * Pagamento con carta (dal wallet o con la carta nominata nella notifica): non è mai un giroconto.
+     * Un bonifico notificato dall'app della banca resta false e può collegarsi a un altro conto.
+     */
+    val isCardPayment: Boolean = false,
 ) {
     /** Ti devono ancora la quota di questa spesa. */
     val isOpenCredit get() = sharedAmount > 0.005 && !sharedSettled

@@ -1,7 +1,7 @@
 package com.appgestionesoldi.utils
 
 /** Movimento riconosciuto in una notifica: [amount] negativo = spesa, positivo = entrata (es. stipendio). */
-data class DetectedPayment(val amount: Double, val merchant: String, val sourceApp: String) {
+data class DetectedPayment(val amount: Double, val merchant: String, val sourceApp: String, val cardDigits: String? = null) {
     val isIncome get() = amount > 0
 }
 
@@ -14,19 +14,37 @@ object PaymentNotificationParser {
     /**
      * [requiresPaymentKeyword]: l'app notifica anche altro, serve una parola che indichi un pagamento.
      * [detectsIncome]: le notifiche di soldi in entrata (accrediti, bonifici ricevuti) diventano entrate.
+     * [isWallet]: ogni pagamento notificato è fatto con una carta.
      */
-    private data class Source(val name: String, val requiresPaymentKeyword: Boolean, val detectsIncome: Boolean = false)
+    private data class Source(
+        val name: String,
+        val requiresPaymentKeyword: Boolean,
+        val detectsIncome: Boolean = false,
+        val isWallet: Boolean = false,
+    )
 
     /** App ascoltate. Le notifiche di tutte le altre app vengono ignorate. */
     private val sources = mapOf(
-        "com.google.android.apps.walletnfcrel" to Source("Google Wallet", requiresPaymentKeyword = false),
-        "com.samsung.android.spay" to Source("Samsung Wallet", requiresPaymentKeyword = false),
-        "com.samsung.android.samsungpay.gear" to Source("Samsung Wallet", requiresPaymentKeyword = false),
+        "com.google.android.apps.walletnfcrel" to Source("Google Wallet", requiresPaymentKeyword = false, isWallet = true),
+        "com.samsung.android.spay" to Source("Samsung Wallet", requiresPaymentKeyword = false, isWallet = true),
+        "com.samsung.android.samsungpay.gear" to Source("Samsung Wallet", requiresPaymentKeyword = false, isWallet = true),
         // App bancarie: notificano anche altro (bonifici in entrata, avvisi), quindi
         // serve una parola che indichi un pagamento.
         // L'accredito dello stipendio non ha una notifica del wallet: lo prendiamo dalla banca.
-        "com.latuabancaperandroid" to Source("Intesa Sanpaolo", requiresPaymentKeyword = true, detectsIncome = true),
+        "com.latuabancaperandroid" to Source("App della banca", requiresPaymentKeyword = true, detectsIncome = true),
     )
+
+    /** Il nome dell'app di provenienza da mostrare: senza nomi di banche, anche per i pagamenti salvati prima. */
+    fun displaySourceApp(stored: String): String =
+        // nome salvato dalle versioni precedenti nei pagamenti in attesa
+        if (stored == "Intesa Sanpaolo") "App della banca" else stored
+
+    /**
+     * Pagamento con carta: arriva da un wallet, oppure la notifica nomina una carta.
+     * Un bonifico notificato dall'app della banca, senza carta, no: può essere un giroconto.
+     */
+    fun isCardPayment(sourceApp: String, cardDigits: String?): Boolean =
+        cardDigits != null || sources.values.any { it.isWallet && it.name == sourceApp }
 
     /** Pacchetto usato da `adb shell cmd notification post` per i test in debug. */
     const val DEBUG_TEST_PACKAGE = "com.android.shell"
@@ -60,8 +78,9 @@ object PaymentNotificationParser {
         val amount = parseAmount(match.groupValues[1].ifEmpty { match.groupValues[2] }.replace(" ", ""))
         if (amount <= 0.0) return null
 
-        return if (incoming) DetectedPayment(amount, extractPayer(t, body), source.name)
-        else DetectedPayment(-amount, extractMerchant(t, body, source.name), source.name)
+        val card = AccountMatcher.cardDigitsIn(all)
+        return if (incoming) DetectedPayment(amount, extractPayer(t, body), source.name, card)
+        else DetectedPayment(-amount, extractMerchant(t, body, source.name), source.name, card)
     }
 
     private val payerAfter = Regex("""\b(?:da|dall[ao]?|ordinante:?)\s+(.+?)(?:\s+con\s|\s+il\s|\s+sul\s|\s+per\s|[,.;]\s|\s*$)""", RegexOption.IGNORE_CASE)

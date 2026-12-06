@@ -32,9 +32,9 @@ import com.appgestionesoldi.data.database.Category
 /** Riga transazione: toccandola si apre la scheda per modificarla o eliminarla. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun EditableTransactionRow(transaction: Transaction, viewModel: FinanceViewModel, allCategories: List<Category>) {
+fun EditableTransactionRow(transaction: Transaction, viewModel: FinanceViewModel, allCategories: List<Category>, categoryLabel: String? = null) {
     var editing by remember { mutableStateOf(false) }
-    TransactionRow(transaction = transaction, onClick = { editing = true })
+    TransactionRow(transaction = transaction, onClick = { editing = true }, categoryLabel = categoryLabel)
     if (editing) {
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { editing = false },

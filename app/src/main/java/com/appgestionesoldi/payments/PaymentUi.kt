@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.appgestionesoldi.Account
 import com.appgestionesoldi.data.database.Category
 import com.appgestionesoldi.data.database.PendingPayment
 import com.appgestionesoldi.ui.components.CategoryAvatar
@@ -53,6 +54,7 @@ import com.appgestionesoldi.ui.formatSignedEuro
 import com.appgestionesoldi.ui.theme.AppTheme
 import com.appgestionesoldi.utils.Categories
 import com.appgestionesoldi.utils.ListenerStatus
+import com.appgestionesoldi.utils.PaymentNotificationParser
 import kotlinx.coroutines.delay
 
 /** Stato dell'accesso alle notifiche, aggiornato ogni volta che si torna nell'app. */
@@ -154,7 +156,7 @@ fun PaymentTipCard(onEnable: () -> Unit, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.padding(top = 6.dp))
             Text(
-                "Quando paghi con Google Wallet, Samsung Wallet o l'app Intesa, o ti arriva un accredito come lo stipendio, ti chiediamo se registrarlo. Nessun dato lascia il telefono.",
+                "Quando paghi con Google Wallet, Samsung Wallet o l'app della banca, o ti arriva un accredito come lo stipendio, ti chiediamo se registrarlo. Nessun dato lascia il telefono.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )
@@ -170,11 +172,14 @@ fun PaymentTipCard(onEnable: () -> Unit, onDismiss: () -> Unit) {
 fun PendingPaymentCard(
     payment: PendingPayment,
     categories: List<Category>,
-    onConfirm: (String) -> Unit,
+    accounts: List<Account>,
+    onConfirm: (String, Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var category by remember(payment.id) { mutableStateOf(payment.suggestedCategory) }
     var menuOpen by remember { mutableStateOf(false) }
+    var accountId by remember(payment.id) { mutableStateOf(payment.accountId) }
+    var accountMenuOpen by remember { mutableStateOf(false) }
 
     FlatCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -183,13 +188,27 @@ fun PendingPaymentCard(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(payment.merchant, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Da ${payment.sourceApp}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Da ${PaymentNotificationParser.displaySourceApp(payment.sourceApp)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
                     formatSignedEuro(payment.amount),
                     style = MaterialTheme.typography.titleMedium,
                     color = if (payment.amount > 0) AppTheme.finance.income else MaterialTheme.colorScheme.onSurface
                 )
+            }
+            if (accounts.size > 1) {
+                Box(Modifier.padding(top = 8.dp)) {
+                    AssistChip(
+                        onClick = { accountMenuOpen = true },
+                        label = { Text(accounts.firstOrNull { it.id == accountId }?.displayName ?: "Conto") },
+                        trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = "Cambia conto", modifier = Modifier.size(18.dp)) }
+                    )
+                    DropdownMenu(expanded = accountMenuOpen, onDismissRequest = { accountMenuOpen = false }) {
+                        accounts.forEach { a ->
+                            DropdownMenuItem(text = { Text(a.displayName) }, onClick = { accountId = a.id; accountMenuOpen = false })
+                        }
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
@@ -206,7 +225,7 @@ fun PendingPaymentCard(
                     }
                 }
                 TextButton(onClick = onDismiss) { Text("Ignora") }
-                Button(onClick = { onConfirm(category) }) { Text("Registra") }
+                Button(onClick = { onConfirm(category, accountId) }) { Text("Registra") }
             }
         }
     }
@@ -229,7 +248,7 @@ fun PaymentDetectionSettings(enabled: Boolean, onOpenSettings: () -> Unit) {
                 )
             }
             Text(
-                "L'app legge solo le notifiche di Google Wallet, Samsung Wallet e Intesa Sanpaolo (pagamenti e accrediti, come lo stipendio) e ti chiede sempre conferma prima di registrare. " +
+                "L'app legge solo le notifiche di Google Wallet, Samsung Wallet e dell'app della banca (pagamenti e accrediti, come lo stipendio) e ti chiede sempre conferma prima di registrare. " +
                     "Per attivarlo concedi l'\"Accesso alle notifiche\" a Finanze Smart.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

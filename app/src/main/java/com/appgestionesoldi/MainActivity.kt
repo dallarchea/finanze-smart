@@ -540,13 +540,13 @@ private fun AccountShell(
         AlertDialog(
             onDismissRequest = { showDeleteConfirmation = false },
             title = { Text("Eliminare tutto?") },
-            text = { Text("Tutte le transazioni verranno eliminate definitivamente. Categorie e impostazioni restano.") },
+            text = { Text("Tutti i movimenti di tutti i conti verranno eliminati definitivamente. Conti, categorie e impostazioni restano.") },
             confirmButton = {
                 Button(
                     onClick = {
                         viewModel.deleteAllTransactions()
                         showDeleteConfirmation = false
-                        scope.launch { snackbar.showSnackbar("Transazioni eliminate") }
+                        scope.launch { snackbar.showSnackbar("Movimenti eliminati") }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,

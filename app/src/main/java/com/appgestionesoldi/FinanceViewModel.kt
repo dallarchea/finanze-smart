@@ -182,7 +182,7 @@ class FinanceViewModel(
      */
     val transferPartners: Flow<Map<Int, String>> = combine(openAccount, accounts, db.transactionDao().observeAll()) { acc, list, all ->
         if (!acc.isSavings) return@combine emptyMap()
-        val others = all.filter { it.accountId != acc.id }
+        val others = all.filter { it.accountId != acc.id && it.source != Transaction.SOURCE_WALLET }
         all.filter { it.accountId == acc.id && it.category == Categories.TRANSFERS }
             .mapNotNull { t -> AccountMatcher.transferCounterpartAccount(t, acc, list, others)?.let { t.id to it.displayName } }
             .toMap()
@@ -478,6 +478,7 @@ class FinanceViewModel(
             // ma reimportando lo stesso file non vanno duplicati.
             val plans = db.withTransaction {
                 val newIds = mutableSetOf<Int>()
+                val updatedIds = mutableSetOf<Int>()
                 val plans = byAccount.map { (id, accountRows) ->
                     val plan = ImportPlanner.plan(db.transactionDao().getAllForAccount(id), accountRows) {
                         Categorizer.categorize(it.description, it.amount, it.bankCategory, rules, categoryNames)
@@ -488,10 +489,11 @@ class FinanceViewModel(
                     val inserted = db.transactionDao().insertAll(toInsert)
                     newIds += inserted.map { it.toInt() }
                     newIds += plan.toUpdate.map { it.id }
+                    updatedIds += plan.toUpdate.map { it.id }
                     db.transactionDao().updateAll(plan.toUpdate)
                     id to plan
                 }
-                TransferLinker.relink(db, newIds) {
+                TransferLinker.relink(db, newIds, updatedIds) {
                     Categorizer.categorize(it.description, it.amount, null, rules, categoryNames)
                 }
                 plans

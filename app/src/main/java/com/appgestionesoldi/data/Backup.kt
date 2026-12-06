@@ -2,6 +2,7 @@ package com.appgestionesoldi.data
 
 import android.content.Context
 import android.net.Uri
+import com.appgestionesoldi.Account
 import com.appgestionesoldi.Transaction
 import com.appgestionesoldi.data.database.AppDatabase
 import com.appgestionesoldi.data.database.Category
@@ -19,13 +20,55 @@ import java.time.LocalDate
 
 data class BackupSummary(val transactions: Int, val categories: Int, val goals: Int, val createdAt: String)
 
+/** Conversione JSON <-> modello di conti e movimenti, senza Android: si prova sulla JVM. */
+object BackupJson {
+    private fun JSONObject.optDate(key: String) = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+
+    fun accountToJson(a: Account): JSONObject = JSONObject()
+        .put("id", a.id).put("number", a.number).put("alias", a.alias).put("type", a.type).put("cards", a.cards)
+        .put("annualRatePercent", a.annualRatePercent).put("startBalance", a.startBalance)
+        .put("startBalanceDate", a.startBalanceDate?.toString() ?: JSONObject.NULL)
+
+    fun accountFromJson(o: JSONObject): Account = Account(
+        id = o.getInt("id"), number = o.optString("number", ""), alias = o.optString("alias", ""),
+        type = o.optString("type", Account.TYPE_SAVINGS), cards = o.optString("cards", ""),
+        annualRatePercent = o.optDouble("annualRatePercent", 0.0), startBalance = o.optDouble("startBalance", 0.0),
+        startBalanceDate = o.optDate("startBalanceDate"),
+    )
+
+    /** Conti del backup; un backup vecchio, senza "accounts", non ne ha. */
+    fun accountsFromRoot(root: JSONObject): List<Account> {
+        val arr = root.optJSONArray("accounts") ?: return emptyList()
+        return (0 until arr.length()).map { accountFromJson(arr.getJSONObject(it)) }
+    }
+
+    /** Conto di un movimento: un backup vecchio, senza "accountId", lo mette sul principale. */
+    fun transactionAccountId(o: JSONObject): Int = o.optInt("accountId", Account.MAIN_ID)
+
+    fun transactionToJson(it: Transaction): JSONObject =
+        JSONObject().put("date", it.date).put("amount", it.amount).put("description", it.description)
+            .put("category", it.category).put("parsedDate", it.parsedDate?.toString() ?: JSONObject.NULL).put("source", it.source)
+            .put("sharedAmount", it.sharedAmount).put("sharedWith", it.sharedWith ?: JSONObject.NULL).put("sharedSettled", it.sharedSettled)
+            .put("accountId", it.accountId)
+
+    fun transactionFromJson(it: JSONObject): Transaction = Transaction(
+        date = it.getString("date"), amount = it.getDouble("amount"), description = it.getString("description"),
+        category = it.getString("category"), parsedDate = it.optDate("parsedDate"),
+        source = it.optString("source", Transaction.SOURCE_IMPORT),
+        sharedAmount = it.optDouble("sharedAmount", 0.0),
+        sharedWith = if (it.isNull("sharedWith")) null else it.optString("sharedWith").takeIf { s -> s.isNotBlank() },
+        sharedSettled = it.optBoolean("sharedSettled", false),
+        accountId = transactionAccountId(it),
+    )
+}
+
 /**
  * Backup completo in un file JSON scelto dall'utente: movimenti, categorie e budget, regole apprese,
  * obiettivi e impostazioni. Il ripristino sostituisce tutti i dati attuali.
  */
 object Backup {
     private const val FORMAT = "finanze-smart-backup"
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun suggestedFileName(today: LocalDate = LocalDate.now()) = "finanze-smart-backup-$today.json"
 
@@ -35,16 +78,14 @@ object Backup {
         val transactions = db.transactionDao().getAll()
         val categories = db.categoryDao().getAllOnce()
         val goals = db.savingsGoalDao().getAll()
+        val accounts = db.accountDao().getAll()
         val root = JSONObject()
             .put("format", FORMAT)
             .put("version", VERSION)
             .put("createdAt", LocalDate.now().toString())
             .put("settings", JSONObject().put("salaryDay", settings.salaryDay).put("themeMode", settings.themeMode.name))
-            .put("transactions", JSONArray(transactions.map {
-                JSONObject().put("date", it.date).put("amount", it.amount).put("description", it.description)
-                    .put("category", it.category).put("parsedDate", it.parsedDate?.toString() ?: JSONObject.NULL).put("source", it.source)
-                    .put("sharedAmount", it.sharedAmount).put("sharedWith", it.sharedWith ?: JSONObject.NULL).put("sharedSettled", it.sharedSettled)
-            }))
+            .put("accounts", JSONArray(accounts.map(BackupJson::accountToJson)))
+            .put("transactions", JSONArray(transactions.map(BackupJson::transactionToJson)))
             .put("categories", JSONArray(categories.map { JSONObject().put("name", it.name).put("budget", it.budget) }))
             .put("rules", JSONArray(db.categoryRuleDao().getAll().map { JSONObject().put("merchantKey", it.merchantKey).put("category", it.category) }))
             .put("aliases", JSONArray(db.merchantAliasDao().getAll().map { JSONObject().put("rawName", it.rawName).put("name", it.name) }))
@@ -79,16 +120,8 @@ object Backup {
         fun JSONArray?.objects() = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
         // Prima si legge tutto: se il file è rovinato i dati attuali restano intatti
-        val transactions = root.optJSONArray("transactions").objects().map {
-            Transaction(
-                date = it.getString("date"), amount = it.getDouble("amount"), description = it.getString("description"),
-                category = it.getString("category"), parsedDate = it.optDate("parsedDate"),
-                source = it.optString("source", Transaction.SOURCE_IMPORT),
-                sharedAmount = it.optDouble("sharedAmount", 0.0),
-                sharedWith = if (it.isNull("sharedWith")) null else it.optString("sharedWith").takeIf { s -> s.isNotBlank() },
-                sharedSettled = it.optBoolean("sharedSettled", false),
-            )
-        }
+        val accounts = BackupJson.accountsFromRoot(root)
+        val transactions = root.optJSONArray("transactions").objects().map(BackupJson::transactionFromJson)
         val categories = root.optJSONArray("categories").objects().map { Category(name = it.getString("name"), budget = it.optDouble("budget", 0.0)) }
         val rules = root.optJSONArray("rules").objects().map { CategoryRule(it.getString("merchantKey"), it.getString("category")) }
         val aliases = root.optJSONArray("aliases").objects().map { com.appgestionesoldi.data.database.MerchantAlias(it.getString("rawName"), it.getString("name")) }
@@ -105,6 +138,11 @@ object Backup {
         db.withTransaction {
             val sql = db.openHelper.writableDatabase
             listOf("transactions", "categories", "category_rules", "savings_goals", "pending_payments", "merchant_aliases").forEach { sql.execSQL("DELETE FROM $it") }
+            // Conti: il principale resta con id 1 (aggiornato se nel backup), gli altri tornano con il loro id
+            val accountDao = db.accountDao()
+            accountDao.getAll().filter { it.id != Account.MAIN_ID }.forEach { accountDao.delete(it) }
+            accounts.firstOrNull { it.id == Account.MAIN_ID }?.let { accountDao.update(it) }
+            accounts.filter { it.id != Account.MAIN_ID }.forEach { accountDao.insert(it) }
             aliases.forEach { db.merchantAliasDao().upsert(it) }
             db.transactionDao().insertAll(transactions)
             categories.forEach { db.categoryDao().insert(it) }

@@ -170,3 +170,13 @@ Movimenti
 - **Backup prima della migrazione**: non automatico. La migrazione ha un test con un database versione 7 di prova, e prima di
   installare sul telefono vero si fa un backup JSON dall'app (passo dell'installazione, non codice).
 - **Widget, avvisi, riepilogo settimanale**: sempre e solo il conto principale, qualunque conto sia aperto.
+
+## Nomi e numero di conti (tue indicazioni del 6 dicembre)
+
+- La parola **"accumulo" non compare mai** nell'app. Internamente il tipo resta `SAVINGS`, ma nei testi non si nomina.
+- Finché non metti un alias, un conto si chiama **"Conto" + ultime 4 cifre del numero** (es. "Conto ••9622"); senza numero, "Conto" + progressivo.
+  Il conto principale si chiama "Conto principale" finché non gli dai un alias.
+- **Conti illimitati**: puoi aggiungerne quanti vuoi. Uno solo è quello dello stipendio (il principale, con la Home di oggi);
+  tutti gli altri hanno la Home con saldo, interessi, versati, speso con la carta e previsione.
+- Nel modulo "Aggiungi un conto" non c'è la scelta del tipo: numero, alias (facoltativo), carte, saldo attuale e
+  "Tasso di interesse annuo" (facoltativo, 0 se il conto non rende; nessuna previsione se il tasso è 0).

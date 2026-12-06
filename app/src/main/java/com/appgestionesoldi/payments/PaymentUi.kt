@@ -54,6 +54,7 @@ import com.appgestionesoldi.ui.formatSignedEuro
 import com.appgestionesoldi.ui.theme.AppTheme
 import com.appgestionesoldi.utils.Categories
 import com.appgestionesoldi.utils.ListenerStatus
+import com.appgestionesoldi.utils.PaymentNotificationParser
 import kotlinx.coroutines.delay
 
 /** Stato dell'accesso alle notifiche, aggiornato ogni volta che si torna nell'app. */
@@ -155,7 +156,7 @@ fun PaymentTipCard(onEnable: () -> Unit, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.padding(top = 6.dp))
             Text(
-                "Quando paghi con Google Wallet, Samsung Wallet o l'app Intesa, o ti arriva un accredito come lo stipendio, ti chiediamo se registrarlo. Nessun dato lascia il telefono.",
+                "Quando paghi con Google Wallet, Samsung Wallet o l'app della banca, o ti arriva un accredito come lo stipendio, ti chiediamo se registrarlo. Nessun dato lascia il telefono.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )
@@ -187,7 +188,7 @@ fun PendingPaymentCard(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(payment.merchant, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Da ${payment.sourceApp}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Da ${PaymentNotificationParser.displaySourceApp(payment.sourceApp)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
                     formatSignedEuro(payment.amount),
@@ -247,7 +248,7 @@ fun PaymentDetectionSettings(enabled: Boolean, onOpenSettings: () -> Unit) {
                 )
             }
             Text(
-                "L'app legge solo le notifiche di Google Wallet, Samsung Wallet e Intesa Sanpaolo (pagamenti e accrediti, come lo stipendio) e ti chiede sempre conferma prima di registrare. " +
+                "L'app legge solo le notifiche di Google Wallet, Samsung Wallet e dell'app della banca (pagamenti e accrediti, come lo stipendio) e ti chiede sempre conferma prima di registrare. " +
                     "Per attivarlo concedi l'\"Accesso alle notifiche\" a Finanze Smart.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

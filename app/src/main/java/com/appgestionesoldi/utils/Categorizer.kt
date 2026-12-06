@@ -81,7 +81,7 @@ object Categorizer {
         return fromBank ?: Categories.OTHER
     }
 
-    /** Traduce le categorie delle banche italiane (es. Intesa XME) in quelle dell'app. */
+    /** Traduce le categorie delle banche italiane in quelle dell'app. */
     fun mapBankCategory(bankCategory: String, amount: Double): String {
         val c = bankCategory.lowercase().trim()
         return when {

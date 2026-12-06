@@ -6,7 +6,7 @@ import org.junit.Test
 
 class PaymentNotificationParserTest {
     private val wallet = "com.google.android.apps.walletnfcrel"
-    private val intesa = "com.latuabancaperandroid"
+    private val bankApp = "com.latuabancaperandroid"
 
     @Test
     fun `google wallet titolo esercente e importo nel testo`() {
@@ -31,7 +31,7 @@ class PaymentNotificationParserTest {
 
     @Test
     fun `esercente nel testo quando il titolo e generico`() {
-        val p = PaymentNotificationParser.parse(intesa, "Pagamento effettuato", "Pagamento di 35,50 € presso TORREFAZIONE CAFFE GRAS con carta *0582")!!
+        val p = PaymentNotificationParser.parse(bankApp, "Pagamento effettuato", "Pagamento di 35,50 € presso TORREFAZIONE CAFFE GRAS con carta *0582")!!
         assertEquals(-35.5, p.amount, 0.001)
         assertEquals("TORREFAZIONE CAFFE GRAS", p.merchant)
         assertEquals("0582", p.cardDigits)
@@ -39,22 +39,22 @@ class PaymentNotificationParserTest {
 
     @Test
     fun `entrate dalla banca diventano movimenti positivi`() {
-        val bonifico = PaymentNotificationParser.parse(intesa, "Bonifico ricevuto", "Hai ricevuto un bonifico di 500,00 € da MARIO ROSSI")!!
+        val bonifico = PaymentNotificationParser.parse(bankApp, "Bonifico ricevuto", "Hai ricevuto un bonifico di 500,00 € da MARIO ROSSI")!!
         assertEquals(500.0, bonifico.amount, 0.001)
         assertEquals("MARIO ROSSI", bonifico.merchant)
 
-        val stipendio = PaymentNotificationParser.parse(intesa, "Accredito", "Accredito emolumenti di € 1.850,00 sul tuo conto")!!
+        val stipendio = PaymentNotificationParser.parse(bankApp, "Accredito", "Accredito emolumenti di € 1.850,00 sul tuo conto")!!
         assertEquals(1850.0, stipendio.amount, 0.001)
         assertEquals("Stipendio", stipendio.merchant)
 
-        assertEquals("Bonifico ricevuto", PaymentNotificationParser.parse(intesa, "Bonifico", "Hai ricevuto un bonifico di 500,00 €")!!.merchant)
+        assertEquals("Bonifico ricevuto", PaymentNotificationParser.parse(bankApp, "Bonifico", "Hai ricevuto un bonifico di 500,00 €")!!.merchant)
     }
 
     @Test
     fun `ignora rimborsi del wallet, operazioni fallite e notifiche non di pagamento`() {
-        assertNull(PaymentNotificationParser.parse(intesa, "Bonifico non riuscito", "Il bonifico di 500,00 € è stato rifiutato"))
-        assertNull(PaymentNotificationParser.parse(intesa, "Avviso", "Il tuo estratto conto di novembre è disponibile"))
-        assertNull(PaymentNotificationParser.parse(intesa, "Offerta", "Prestito fino a 30.000 €"))
+        assertNull(PaymentNotificationParser.parse(bankApp, "Bonifico non riuscito", "Il bonifico di 500,00 € è stato rifiutato"))
+        assertNull(PaymentNotificationParser.parse(bankApp, "Avviso", "Il tuo estratto conto di novembre è disponibile"))
+        assertNull(PaymentNotificationParser.parse(bankApp, "Offerta", "Prestito fino a 30.000 €"))
         assertNull(PaymentNotificationParser.parse(wallet, "Rimborso", "Rimborso di 4,50 € da Bar Centrale"))
         assertNull(PaymentNotificationParser.parse(wallet, "Pagamento rifiutato", "12,00 € non riuscito"))
     }

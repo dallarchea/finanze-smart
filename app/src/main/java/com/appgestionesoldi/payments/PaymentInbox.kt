@@ -27,6 +27,7 @@ import com.appgestionesoldi.utils.Categorizer
 import com.appgestionesoldi.utils.DetectedPayment
 import com.appgestionesoldi.utils.MovementSearch
 import com.appgestionesoldi.utils.PaymentDedup
+import com.appgestionesoldi.utils.PaymentNotificationParser
 import com.appgestionesoldi.utils.SpendingHabits
 import com.appgestionesoldi.widget.FinanceWidgets
 import kotlinx.coroutines.flow.first
@@ -236,7 +237,7 @@ object PaymentInbox {
             .setContentTitle(if (note != null) "Spesa insolita: ${formatEuro(p.amount)}" else title)
             .setContentText(text)
             .apply { if (note != null) setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$note. Registrarla?")) }
-            .setSubText(p.sourceApp)
+            .setSubText(PaymentNotificationParser.displaySourceApp(p.sourceApp))
             .setContentIntent(openApp(context, p.id))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)

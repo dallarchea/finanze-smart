@@ -25,8 +25,13 @@ object PaymentNotificationParser {
         // App bancarie: notificano anche altro (bonifici in entrata, avvisi), quindi
         // serve una parola che indichi un pagamento.
         // L'accredito dello stipendio non ha una notifica del wallet: lo prendiamo dalla banca.
-        "com.latuabancaperandroid" to Source("Intesa Sanpaolo", requiresPaymentKeyword = true, detectsIncome = true),
+        "com.latuabancaperandroid" to Source("App della banca", requiresPaymentKeyword = true, detectsIncome = true),
     )
+
+    /** Il nome dell'app di provenienza da mostrare: senza nomi di banche, anche per i pagamenti salvati prima. */
+    fun displaySourceApp(stored: String): String =
+        // nome salvato dalle versioni precedenti nei pagamenti in attesa
+        if (stored == "Intesa Sanpaolo") "App della banca" else stored
 
     /** Pacchetto usato da `adb shell cmd notification post` per i test in debug. */
     const val DEBUG_TEST_PACKAGE = "com.android.shell"

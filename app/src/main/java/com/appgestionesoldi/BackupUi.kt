@@ -86,7 +86,8 @@ fun BackupSettings(onExport: (Uri) -> Unit, onRestore: (JSONObject, BackupSummar
             text = {
                 Text(
                     "Backup del ${s.createdAt}: ${s.transactions} movimenti, ${s.categories} categorie, ${s.goals} obiettivi.\n\n" +
-                        "Tutti i dati attuali verranno sostituiti. Se vuoi tenerli, salva prima un backup."
+                        "Tutti i dati attuali verranno sostituiti. Se vuoi tenerli, salva prima un backup.\n\n" +
+                        "Se poi un estratto conto non si importa bene, usa \"Dimentica i formati degli estratti conto\"."
                 )
             },
             confirmButton = {

@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -45,6 +46,7 @@ fun categoryIcon(name: String): ImageVector = when (name.lowercase()) {
     "entrate" -> Icons.Default.TrendingUp
     "risparmi" -> Icons.Default.Savings
     "giroconti" -> Icons.Default.SwapHoriz
+    "interessi" -> Icons.Default.Percent
     "bollette" -> Icons.Default.Bolt
     "shopping" -> Icons.Default.ShoppingBag
     "tempo libero" -> Icons.Default.Celebration

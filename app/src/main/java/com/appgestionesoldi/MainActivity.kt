@@ -14,8 +14,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import com.appgestionesoldi.ui.screens.AccountPickerScreen
+import com.appgestionesoldi.ui.screens.SavingsHomeScreen
+import com.appgestionesoldi.ui.screens.savingsCategoryLabel
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -187,9 +202,75 @@ private enum class Tab(val route: String, val label: String, val title: String, 
 
 private const val SETTINGS_ROUTE = "impostazioni"
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Nome del conto aperto (un tocco riporta alla scelta del conto) e, sotto, la schermata. */
+@Composable
+private fun AccountTitle(accountName: String, screen: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = "Cambia conto", onClick = onClick)
+            .padding(end = 4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                accountName,
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+        }
+        Text(screen, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * All'avvio, con più di un conto, si sceglie il conto; con uno solo si entra nel principale.
+ * Il nome del conto in alto riporta alla scelta.
+ */
 @Composable
 fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddFormOpened: () -> Unit = {}) {
+    // null finché i conti non sono letti dal database
+    var showPicker by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var pickerFromAccount by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (showPicker == null) {
+            val list = viewModel.accounts.first { it.isNotEmpty() }
+            showPicker = list.size > 1 && !openAddForm
+        }
+    }
+    // dal widget "nuovo movimento": si va dritti nel conto aperto
+    LaunchedEffect(openAddForm) { if (openAddForm && showPicker == true) showPicker = false }
+
+    when (showPicker) {
+        null -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        true -> AccountPickerScreen(
+            viewModel = viewModel,
+            onOpen = { viewModel.openAccount(it.id); showPicker = false },
+            onBack = if (pickerFromAccount) ({ showPicker = false }) else null,
+        )
+        false -> {
+            val openAccountId by viewModel.openAccountId.collectAsState()
+            // conto nuovo, navigazione nuova: si riparte dalla sua Home
+            key(openAccountId) {
+                AccountShell(
+                    viewModel, openAddForm, onAddFormOpened,
+                    onShowAccounts = { pickerFromAccount = true; showPicker = true },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountShell(
+    viewModel: FinanceViewModel,
+    openAddForm: Boolean,
+    onAddFormOpened: () -> Unit,
+    onShowAccounts: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -201,6 +282,9 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
     val periodOffset by viewModel.periodOffset.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val openAccountId by viewModel.openAccountId.collectAsState()
+    val openAccount by viewModel.openAccount.collectAsState()
+    // conto di risparmio: solo Home e Movimenti
+    val tabs = if (openAccount.isSavings) listOf(Tab.HOME, Tab.MOVEMENTS) else Tab.entries
     val currentPeriodTransactions by viewModel.currentPeriodTransactions.collectAsState(initial = emptyList())
     val allCategories by viewModel.allCategories.collectAsState(initial = emptyList())
     val budgetSuggestions by viewModel.budgetSuggestions.collectAsState(initial = emptyList())
@@ -258,14 +342,17 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
     }
 
     val isSettings = currentRoute == SETTINGS_ROUTE
-    val title = if (isSettings) "Impostazioni" else Tab.entries.firstOrNull { it.route == currentRoute }?.title ?: "Panoramica"
+    val tabTitle = Tab.entries.firstOrNull { it.route == currentRoute }?.title ?: "Panoramica"
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(title, style = MaterialTheme.typography.headlineMedium) },
+                title = {
+                    if (isSettings) Text("Impostazioni", style = MaterialTheme.typography.headlineMedium)
+                    else AccountTitle(openAccount.displayName, tabTitle, onClick = onShowAccounts)
+                },
                 navigationIcon = {
                     if (isSettings) IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
@@ -289,7 +376,7 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
         },
         bottomBar = {
             if (!isSettings) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
-                Tab.entries.forEach { tab ->
+                tabs.forEach { tab ->
                     val selected = currentRoute == tab.route
                     NavigationBarItem(
                         selected = selected,
@@ -321,24 +408,45 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
                 modifier = Modifier.widthIn(max = 600.dp)
             ) {
                 composable(Tab.HOME.route) {
-                    DashboardScreen(
-                        viewModel = viewModel,
-                        cycle = cycle,
-                        periodOffset = periodOffset,
-                        currentPeriodTransactions = currentPeriodTransactions,
-                        categories = categories,
-                        onImport = launchImport,
-                        onSeeAll = {
-                            navController.navigate(Tab.MOVEMENTS.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                            }
+                    val seeAll = {
+                        navController.navigate(Tab.MOVEMENTS.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
                         }
-                    )
+                    }
+                    if (openAccount.isSavings) {
+                        SavingsHomeScreen(viewModel = viewModel, account = openAccount, onImport = launchImport, onSeeAll = seeAll)
+                    } else {
+                        DashboardScreen(
+                            viewModel = viewModel,
+                            cycle = cycle,
+                            periodOffset = periodOffset,
+                            currentPeriodTransactions = currentPeriodTransactions,
+                            categories = categories,
+                            onImport = launchImport,
+                            onSeeAll = seeAll
+                        )
+                    }
                 }
                 composable(Tab.MOVEMENTS.route) {
                     val allTransactions by viewModel.allTransactions.collectAsState(initial = emptyList())
-                    SpeseScreen(viewModel, currentPeriodTransactions, cycle.currentPeriodLabel(periodOffset), allTransactions)
+                    if (openAccount.isSavings) {
+                        // conto di risparmio: il mese di calendario, giroconti come "Versato"/"Prelevato"
+                        val partners by viewModel.transferPartners.collectAsState(initial = emptyMap())
+                        val today = LocalDate.now()
+                        val thisMonth = remember(allTransactions) {
+                            allTransactions.filter { it.parsedDate?.let { d -> d.year == today.year && d.month == today.month } == true }
+                        }
+                        SpeseScreen(
+                            viewModel, thisMonth,
+                            today.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ITALIAN)).replaceFirstChar { it.uppercase() },
+                            allTransactions,
+                            currentRangeLabel = "Questo mese",
+                            categoryLabel = { savingsCategoryLabel(it, partners) },
+                        )
+                    } else {
+                        SpeseScreen(viewModel, currentPeriodTransactions, cycle.currentPeriodLabel(periodOffset), allTransactions)
+                    }
                 }
                 composable(Tab.GOALS.route) { GoalsScreen(viewModel) }
                 composable(Tab.ANALYSIS.route) { AnalysisScreen(viewModel) }

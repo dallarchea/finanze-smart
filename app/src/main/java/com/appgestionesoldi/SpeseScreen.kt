@@ -55,7 +55,16 @@ private enum class Kind(val label: String) { ALL("Tutti"), OUT("Uscite"), IN("En
 private enum class Range(val label: String) { CYCLE("Questo ciclo"), YEAR("Quest'anno"), ALL("Sempre") }
 
 @Composable
-fun SpeseScreen(viewModel: FinanceViewModel, transactions: List<Transaction>, periodLabel: String, allTransactions: List<Transaction> = transactions) {
+fun SpeseScreen(
+    viewModel: FinanceViewModel,
+    transactions: List<Transaction>,
+    periodLabel: String,
+    allTransactions: List<Transaction> = transactions,
+    /** Nome del primo filtro: "Questo ciclo" nel principale, "Questo mese" negli altri conti. */
+    currentRangeLabel: String = "Questo ciclo",
+    /** Testo al posto della categoria di un movimento, se serve (giroconti dei conti di risparmio). */
+    categoryLabel: (Transaction) -> String? = { null },
+) {
     val allCategories by viewModel.allCategories.collectAsState(initial = emptyList())
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf(Kind.ALL) }
@@ -119,7 +128,9 @@ fun SpeseScreen(viewModel: FinanceViewModel, transactions: List<Transaction>, pe
 
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
-                items(Range.entries) { r -> AppChip(label = r.label, selected = range == r) { range = r } }
+                items(Range.entries) { r ->
+                    AppChip(label = if (r == Range.CYCLE) currentRangeLabel else r.label, selected = range == r) { range = r }
+                }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                 items(Kind.entries) { k -> AppChip(label = k.label, selected = kind == k) { kind = k } }
@@ -157,7 +168,7 @@ fun SpeseScreen(viewModel: FinanceViewModel, transactions: List<Transaction>, pe
                     )
                 }
             }
-            items(list, key = { it.id }) { t -> EditableTransactionRow(t, viewModel, allCategories) }
+            items(list, key = { it.id }) { t -> EditableTransactionRow(t, viewModel, allCategories, categoryLabel(t)) }
         }
     }
 }

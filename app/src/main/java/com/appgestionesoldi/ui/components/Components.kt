@@ -75,7 +75,13 @@ fun amountColor(amount: Double): Color =
     if (amount >= 0) AppTheme.finance.income else MaterialTheme.colorScheme.onSurface
 
 @Composable
-fun TransactionRow(transaction: Transaction, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun TransactionRow(
+    transaction: Transaction,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    /** Testo al posto della categoria (es. "Versato" per un giroconto nel conto di risparmio). */
+    categoryLabel: String? = null,
+) {
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -94,7 +100,7 @@ fun TransactionRow(transaction: Transaction, modifier: Modifier = Modifier, onCl
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${transaction.category} · ${transaction.date}" +
+                "${categoryLabel ?: transaction.category} · ${transaction.date}" +
                     (if (transaction.source == Transaction.SOURCE_PROVISIONAL) " · provvisorio" else "") + when {
                     transaction.sharedAmount <= 0 -> ""
                     transaction.isOpenCredit -> " · ${transaction.sharedWith ?: "altri"} ti deve ${com.appgestionesoldi.ui.formatEuro(transaction.sharedAmount)}"

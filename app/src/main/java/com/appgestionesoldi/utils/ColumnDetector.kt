@@ -82,8 +82,9 @@ object ColumnDetector {
             ?: statusCandidates.firstOrNull { c -> nonEmpty[c].distinct().all(looksLikeStatus) }
         status?.let { used.add(it) }
 
+        // solo una colonna di testo: "Saldo conto" con numeri non dice a quale conto va la riga
         val account = (0 until width).firstOrNull { c ->
-            c !in used && nonEmpty[c].isNotEmpty() && !head[c].contains("contabilizz") &&
+            isTextual(c) && !head[c].contains("contabilizz") &&
                 (head[c].contains("conto") || head[c].contains("carta"))
         }
         account?.let { used.add(it) }

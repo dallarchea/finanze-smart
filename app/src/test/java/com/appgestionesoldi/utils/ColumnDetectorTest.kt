@@ -137,4 +137,13 @@ class ColumnDetectorTest {
     fun `colonna conto o carta`() {
         assertEquals(3, ColumnDetector.detect(formatoConCategoriaHeaders, formatoConCategoriaRows).mapping?.account)
     }
+
+    @Test
+    fun `saldo conto numerico non e la colonna del conto`() {
+        val headers = listOf("Data", "Descrizione", "Importo", "Saldo conto")
+        val rows = (1..6).map { i -> listOf("0$i/12/2026", "Negozio Numero $i", "-$i,50", "${1000 - i * 7},25") }
+        val mapping = ColumnDetector.detect(headers, rows).mapping
+        assertEquals(2, mapping?.amount)
+        assertNull(mapping?.account)
+    }
 }

@@ -47,8 +47,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import com.appgestionesoldi.utils.OpenAccount
+import com.appgestionesoldi.utils.SavingsSummaries
+import com.appgestionesoldi.utils.SavingsSummary
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -80,10 +85,26 @@ class FinanceViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, FinanceCycle(salaryDay = 27))
 
-    val currentPeriodTransactions: Flow<List<Transaction>> = combine(_periodOffset, cycle) { offset, cycle ->
-        Pair(cycle.getPeriodStart(offset), cycle.getPeriodEnd(offset))
-    }.flatMapLatest { (start, end) ->
-        db.transactionDao().getTransactionsForPeriod(Account.MAIN_ID, start, end)
+    val accounts: StateFlow<List<Account>> = db.accountDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Conto scelto in questa sessione: vale subito, senza aspettare il salvataggio. */
+    private val chosenAccountId = MutableStateFlow<Int?>(null)
+
+    /** Il conto aperto nell'app; se l'ultimo aperto non esiste più, il principale. */
+    val openAccount: StateFlow<Account> = combine(accounts, settingsStore.openAccountId, chosenAccountId) { list, saved, chosen ->
+        val id = OpenAccount.resolve(chosen ?: saved, list)
+        list.firstOrNull { it.id == id } ?: MAIN_PLACEHOLDER
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, MAIN_PLACEHOLDER)
+
+    /** Id del conto aperto: movimenti, statistiche, ricerca ed esportazione guardano solo questo. */
+    val openAccountId: StateFlow<Int> = openAccount.map { it.id }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Account.MAIN_ID)
+
+    val currentPeriodTransactions: Flow<List<Transaction>> = combine(_periodOffset, cycle, openAccountId) { offset, cycle, id ->
+        Triple(id, cycle.getPeriodStart(offset), cycle.getPeriodEnd(offset))
+    }.flatMapLatest { (id, start, end) ->
+        db.transactionDao().getTransactionsForPeriod(id, start, end)
     }
 
     val allCategories: Flow<List<Category>> = db.categoryDao().getAllCategories()
@@ -92,8 +113,8 @@ class FinanceViewModel(
      * Analisi di bilancio e ritmo di spesa dalla stessa sottoscrizione: i 12 cicli chiusi più quello attuale.
      * Il ritmo usa la stessa soglia di spesa straordinaria del report.
      */
-    private val statistics: Flow<Pair<FinancialReport, CyclePace?>> = cycle.flatMapLatest { currentCycle ->
-        db.transactionDao().getTransactionsFrom(Account.MAIN_ID, currentCycle.getPeriodStart(-12))
+    private fun statisticsOf(accountId: Int): Flow<Pair<FinancialReport, CyclePace?>> = cycle.flatMapLatest { currentCycle ->
+        db.transactionDao().getTransactionsFrom(accountId, currentCycle.getPeriodStart(-12))
             .map { transactions ->
                 val report = FinancialAnalysis.analyze(transactions, currentCycle, cyclesBack = 13)
                 val pace = CyclePaceCalculator.compute(
@@ -104,9 +125,19 @@ class FinanceViewModel(
                 report to pace
             }
     }.flowOn(Dispatchers.Default)
+
+    /** Statistiche del principale: obiettivi e budget guardano sempre questo conto. */
+    private val mainStatistics: Flow<Pair<FinancialReport, CyclePace?>> = statisticsOf(Account.MAIN_ID)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
 
+    private val statistics: Flow<Pair<FinancialReport, CyclePace?>> = openAccountId.flatMapLatest { id ->
+        if (id == Account.MAIN_ID) mainStatistics else statisticsOf(id)
+    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
+
+    /** Report del conto aperto (Statistiche). */
     val financialReport: Flow<FinancialReport> = statistics.map { it.first }
+
+    private val mainReport: Flow<FinancialReport> = mainStatistics.map { it.first }
 
     /** Ritmo di spesa del ciclo in corso rispetto al solito. */
     val cyclePace: Flow<CyclePace?> = statistics.map { it.second }
@@ -119,13 +150,42 @@ class FinanceViewModel(
     }.flowOn(Dispatchers.Default)
 
     /** Pagamenti ricorrenti aumentati di recente. */
-    val priceChanges: Flow<List<com.appgestionesoldi.utils.PriceChange>> = db.transactionDao()
-        .getTransactionsFrom(Account.MAIN_ID, LocalDate.now().minusMonths(13))
-        .map { com.appgestionesoldi.utils.PriceChanges.detect(it) }
+    val priceChanges: Flow<List<com.appgestionesoldi.utils.PriceChange>> = openAccountId.flatMapLatest { id ->
+        db.transactionDao().getTransactionsFrom(id, LocalDate.now().minusMonths(13))
+    }.map { com.appgestionesoldi.utils.PriceChanges.detect(it) }
         .flowOn(Dispatchers.Default)
 
-    /** Tutti i movimenti, dal più recente: per cercare oltre il ciclo in corso. */
-    val allTransactions: Flow<List<Transaction>> = db.transactionDao().observeAllNewestFirst(Account.MAIN_ID)
+    /** Tutti i movimenti del conto aperto, dal più recente: per cercare oltre il ciclo in corso. */
+    val allTransactions: Flow<List<Transaction>> = openAccountId.flatMapLatest { id ->
+        db.transactionDao().observeAllNewestFirst(id)
+    }
+
+    /** Riepilogo del conto aperto se è un conto di risparmio, altrimenti null. */
+    val savingsSummary: Flow<SavingsSummary?> = openAccount.flatMapLatest { acc ->
+        if (!acc.isSavings) flowOf(null)
+        else db.transactionDao().observeAllNewestFirst(acc.id).map { SavingsSummaries.compute(acc, it, LocalDate.now()) }
+    }.flowOn(Dispatchers.Default)
+
+    /**
+     * Per i giroconti del conto aperto: id del movimento → nome dell'altro tuo conto coinvolto
+     * ("Versato dal Conto principale").
+     */
+    val transferPartners: Flow<Map<Int, String>> = combine(openAccount, accounts, db.transactionDao().observeAll()) { acc, list, all ->
+        if (!acc.isSavings) return@combine emptyMap()
+        val others = all.filter { it.accountId != acc.id }
+        all.filter { it.accountId == acc.id && it.category == Categories.TRANSFERS }
+            .mapNotNull { t -> AccountMatcher.transferCounterpartAccount(t, acc, list, others)?.let { t.id to it.displayName } }
+            .toMap()
+    }.flowOn(Dispatchers.Default)
+
+    /** Saldo di ogni conto di risparmio, per le schede della scelta del conto. */
+    val savingsBalances: Flow<Map<Int, Double>> = combine(accounts, db.transactionDao().observeAll()) { list, all ->
+        val byAccount = all.groupBy { it.accountId }
+        val today = LocalDate.now()
+        list.filter { it.isSavings }.associate { a ->
+            a.id to SavingsSummaries.compute(a, byAccount[a.id].orEmpty(), today).balance
+        }
+    }.flowOn(Dispatchers.Default)
 
     /** Spese divise di cui aspetti ancora la quota degli altri. */
     val openCredits: Flow<List<Transaction>> = allTransactions.map { list -> list.filter { it.isOpenCredit } }
@@ -138,14 +198,14 @@ class FinanceViewModel(
         .map { goals -> val today = LocalDate.now(); goals.map { GoalPlanner.plan(it, today) } }
 
     /** Totale delle quote mensili confrontato con il margine medio degli ultimi cicli. */
-    val planSummary: Flow<PlanSummary> = combine(goalPlans, financialReport) { plans, report ->
+    val planSummary: Flow<PlanSummary> = combine(goalPlans, mainReport) { plans, report ->
         GoalPlanner.summary(plans, if (report.monthsAnalyzed > 0) report.avgIncome - report.avgExpenses else null)
     }
 
-    val budgetSuggestions: Flow<List<BudgetSuggestion>> = financialReport.map { GoalPlanner.suggestBudgets(it) }
+    val budgetSuggestions: Flow<List<BudgetSuggestion>> = mainReport.map { GoalPlanner.suggestBudgets(it) }
 
     /** Spesa media mensile per le necessità: base per il fondo emergenza (3 mesi). */
-    val essentialMonthly: Flow<Double> = financialReport.map { r ->
+    val essentialMonthly: Flow<Double> = mainReport.map { r ->
         r.categories.filter { it.name in FinancialAnalysis.NEEDS_CATEGORIES }.sumOf { it.average }
     }
 
@@ -292,7 +352,7 @@ class FinanceViewModel(
             _messages.emit(
                 runCatching {
                     kotlinx.coroutines.withContext(Dispatchers.IO) {
-                        val list = transactions ?: db.transactionDao().getAll()
+                        val list = transactions ?: db.transactionDao().getAllForAccount(openAccountId.value)
                         val bytes = "﻿".toByteArray() + com.appgestionesoldi.utils.CsvExport.build(list).toByteArray()
                         appContext.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("Impossibile scrivere il file")
                         list.size
@@ -312,7 +372,7 @@ class FinanceViewModel(
             val person = transaction.sharedWith?.trim()?.split(" ")?.firstOrNull()?.lowercase()?.takeIf { it.length >= 3 }
             val since = transaction.parsedDate ?: LocalDate.MIN
             val refund = person?.let { p ->
-                db.transactionDao().getAll().firstOrNull {
+                db.transactionDao().getAllForAccount(transaction.accountId).firstOrNull {
                     it.amount > 0 && it.category == Categories.INCOME && kotlin.math.abs(it.amount - transaction.sharedAmount) < 0.005 &&
                         it.parsedDate?.isBefore(since) == false && it.description.lowercase().contains(p)
                 }
@@ -330,11 +390,56 @@ class FinanceViewModel(
         viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
 
-    /** Il conto aperto nell'app: predefinito della finestra di importazione. */
-    val openAccountId: StateFlow<Int> = MutableStateFlow(Account.MAIN_ID)
+    /** Apre un conto e lo ricorda per la prossima volta. */
+    fun openAccount(id: Int) {
+        chosenAccountId.value = id
+        _periodOffset.value = 0
+        viewModelScope.launch { settingsStore.setOpenAccountId(id) }
+    }
 
-    val accounts: StateFlow<List<Account>> = db.accountDao().observeAll()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** Aggiunge un conto (sempre di risparmio: il principale c'è già). */
+    fun addAccount(account: Account) {
+        viewModelScope.launch {
+            val id = db.accountDao().insert(account.copy(id = 0, type = Account.TYPE_SAVINGS)).toInt()
+            _messages.emit("Conto aggiunto: ${account.copy(id = id).displayName}")
+        }
+    }
+
+    fun updateAccount(account: Account) {
+        viewModelScope.launch {
+            db.accountDao().update(account)
+            _messages.emit("Conto aggiornato")
+        }
+    }
+
+    /** Elimina un conto: mai il principale, né un conto con movimenti o pagamenti da confermare. */
+    fun deleteAccount(account: Account) {
+        viewModelScope.launch {
+            if (account.id == Account.MAIN_ID || account.type == Account.TYPE_MAIN) {
+                _messages.emit("Il conto principale non si può eliminare")
+                return@launch
+            }
+            val count = db.accountDao().countTransactions(account.id)
+            if (count > 0) {
+                _messages.emit("${account.displayName} ha $count ${if (count == 1) "movimento" else "movimenti"}: non si può eliminare")
+                return@launch
+            }
+            if (db.pendingPaymentDao().observeAll().first().any { it.accountId == account.id }) {
+                _messages.emit("${account.displayName} ha pagamenti da confermare: non si può eliminare")
+                return@launch
+            }
+            db.accountDao().delete(account)
+            _messages.emit("Conto eliminato")
+        }
+    }
+
+    /** Nuovo saldo di partenza: [balance] a fine giornata di oggi. La storia non cambia. */
+    fun correctBalance(account: Account, balance: Double) {
+        viewModelScope.launch {
+            db.accountDao().update(account.copy(startBalance = balance, startBalanceDate = LocalDate.now()))
+            _messages.emit("Saldo corretto")
+        }
+    }
 
     /**
      * Importa i movimenti letti da un file: assegna la categoria (regole apprese,
@@ -402,6 +507,7 @@ class FinanceViewModel(
                         source = Transaction.SOURCE_MANUAL,
                         sharedAmount = sharedAmount,
                         sharedWith = sharedWith?.trim()?.takeIf { sharedAmount > 0 && it.isNotBlank() },
+                        accountId = openAccountId.value,
                     )
                 )
             )
@@ -491,6 +597,11 @@ class FinanceViewModel(
         viewModelScope.launch {
             db.categoryDao().update(category.copy(budget = budget))
         }
+    }
+
+    private companion object {
+        /** Finché i conti non sono letti dal database. */
+        val MAIN_PLACEHOLDER = Account(Account.MAIN_ID, "", "Conto principale", Account.TYPE_MAIN)
     }
 }
 

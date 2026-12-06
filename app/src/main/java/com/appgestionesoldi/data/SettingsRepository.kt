@@ -11,6 +11,7 @@ import com.appgestionesoldi.utils.SavedFormat
 import com.appgestionesoldi.utils.StatementFormats
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -35,6 +36,9 @@ interface SettingsStore {
     suspend fun savedFormat(signature: String): SavedFormat? = null
     suspend fun saveFormat(signature: String, format: SavedFormat) {}
     suspend fun forgetMappings() {}
+    /** L'ultimo conto aperto, null se mai scelto. */
+    val openAccountId: Flow<Int?> get() = flowOf(null)
+    suspend fun setOpenAccountId(id: Int) {}
 }
 
 class SettingsRepository(private val context: Context) : SettingsStore {
@@ -44,6 +48,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
     private val appLockKey = booleanPreferencesKey("app_lock")
     private val autoRegisterKey = booleanPreferencesKey("auto_register_habitual")
     private val formatsKey = stringPreferencesKey("statement_formats")
+    private val openAccountKey = intPreferencesKey("open_account_id")
 
     override val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
@@ -88,5 +93,11 @@ class SettingsRepository(private val context: Context) : SettingsStore {
 
     override suspend fun forgetMappings() {
         context.dataStore.edit { it.remove(formatsKey) }
+    }
+
+    override val openAccountId: Flow<Int?> = context.dataStore.data.map { it[openAccountKey] }
+
+    override suspend fun setOpenAccountId(id: Int) {
+        context.dataStore.edit { it[openAccountKey] = id }
     }
 }

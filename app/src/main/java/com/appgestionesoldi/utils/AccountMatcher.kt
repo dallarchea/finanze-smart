@@ -22,10 +22,23 @@ object AccountMatcher {
         return m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { null }
     }
 
-    fun accountForNotification(text: String, accounts: List<Account>): Int {
-        val card = cardDigitsIn(text) ?: return Account.MAIN_ID
-        return accounts.firstOrNull { card in it.cardList }?.id ?: Account.MAIN_ID
-    }
+    /** Il conto della carta riconosciuta nel testo, o null se la carta manca o non è registrata. */
+    fun cardAccountFor(text: String, accounts: List<Account>): Int? =
+        cardAccountForDigits(cardDigitsIn(text), accounts)
+
+    fun cardAccountForDigits(card: String?, accounts: List<Account>): Int? =
+        card?.let { c -> accounts.firstOrNull { c in it.cardList }?.id }
+
+    fun accountForNotification(text: String, accounts: List<Account>): Int =
+        cardAccountFor(text, accounts) ?: Account.MAIN_ID
+
+    /**
+     * Conti in cui cercare il doppione di una notifica. Con una carta riconosciuta: quel conto e il principale
+     * (dove sarebbe finito il gemello senza carta). Senza carta: tutti i conti.
+     */
+    fun duplicateSearchAccounts(cardAccount: Int?, accounts: List<Account>): Set<Int> =
+        if (cardAccount == null) accounts.map { it.id }.toSet() + Account.MAIN_ID
+        else setOf(cardAccount, Account.MAIN_ID)
 
     fun accountForCell(cell: String?, accounts: List<Account>, fallback: Int): Int {
         if (cell.isNullOrBlank()) return fallback

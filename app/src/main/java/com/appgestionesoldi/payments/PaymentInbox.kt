@@ -22,6 +22,7 @@ import com.appgestionesoldi.data.database.PendingPayment
 import com.appgestionesoldi.data.database.learn
 import com.appgestionesoldi.data.database.resolve
 import com.appgestionesoldi.ui.formatEuro
+import com.appgestionesoldi.utils.AccountMatcher
 import com.appgestionesoldi.utils.Categorizer
 import com.appgestionesoldi.utils.DetectedPayment
 import com.appgestionesoldi.utils.MovementSearch
@@ -67,20 +68,28 @@ object PaymentInbox {
         val detected = raw.copy(merchant = known)
 
         // Il conto è quello della carta nominata nella notifica, altrimenti il principale
-        val accountId = detected.cardDigits?.let { card ->
-            db.accountDao().getAll().firstOrNull { card in it.cardList }?.id
-        } ?: Account.MAIN_ID
+        val accounts = db.accountDao().getAll()
+        val cardAccount = AccountMatcher.cardAccountForDigits(detected.cardDigits, accounts)
+        val accountId = cardAccount ?: Account.MAIN_ID
+        // Banca e wallet possono nominare carte diverse (o nessuna): il doppione si cerca anche fra i conti
+        val searchIds = AccountMatcher.duplicateSearchAccounts(cardAccount, accounts)
 
-        val recentPending = pendingDao.createdSince(accountId, now - DUPLICATE_WINDOW_MS)
+        val recentPending = searchIds.flatMap { pendingDao.createdSince(it, now - DUPLICATE_WINDOW_MS) }
         val samePending = recentPending.firstOrNull { abs(it.amount - detected.amount) < 0.005 }
         if (samePending != null) {
             // La banca tronca il nome, il wallet no: teniamo il più completo e lo ricordiamo
             val betterName = PaymentDedup.moreComplete(samePending.merchant, detected.merchant)
-            if (betterName != null) {
-                aliases.learn(samePending.merchant, betterName)
-                val updated = samePending.copy(merchant = betterName, suggestedCategory = categorize(db, betterName, detected.amount))
+            val newAccount = cardAccount?.takeIf { it != samePending.accountId } ?: samePending.accountId
+            if (betterName != null || newAccount != samePending.accountId) {
+                val name = betterName ?: samePending.merchant
+                if (betterName != null) aliases.learn(samePending.merchant, betterName)
+                val updated = samePending.copy(
+                    merchant = name,
+                    suggestedCategory = if (betterName != null) categorize(db, name, detected.amount) else samePending.suggestedCategory,
+                    accountId = newAccount
+                )
                 pendingDao.update(updated)
-                PaymentDebugLog.log(context, "  unito a #${updated.id}: nome '${updated.merchant}', categoria=${updated.suggestedCategory}")
+                PaymentDebugLog.log(context, "  unito a #${updated.id}: nome '${updated.merchant}', categoria=${updated.suggestedCategory}, conto=${updated.accountId}")
                 showPrompt(context, updated, note = null)
                 FinanceWidgets.refresh(context)
             } else {
@@ -90,17 +99,19 @@ object PaymentInbox {
         }
 
         val today = LocalDate.now()
-        val recentConfirmed = db.transactionDao().getBySourceBetween(accountId,Transaction.SOURCE_WALLET, today, today)
+        val recentConfirmed = searchIds.flatMap { db.transactionDao().getBySourceBetween(it, Transaction.SOURCE_WALLET, today, today) }
         val sameConfirmed = recentConfirmed.firstOrNull {
             abs(MovementSearch.totalAmount(it) - detected.amount) < 0.005 && PaymentDedup.sameMerchant(it.description, detected.merchant)
         }
         if (sameConfirmed != null) {
             // già registrato (anche in automatico): se ora abbiamo il nome intero, lo aggiorniamo
             val betterName = PaymentDedup.moreComplete(sameConfirmed.description, detected.merchant)
-            if (betterName != null) {
-                aliases.learn(sameConfirmed.description, betterName)
-                db.transactionDao().update(sameConfirmed.copy(description = betterName))
-                PaymentDebugLog.log(context, "  già registrato #${sameConfirmed.id}: nome aggiornato a '$betterName'")
+            val newAccount = cardAccount ?: sameConfirmed.accountId
+            if (betterName != null || newAccount != sameConfirmed.accountId) {
+                if (betterName != null) aliases.learn(sameConfirmed.description, betterName)
+                db.transactionDao().update(sameConfirmed.copy(description = betterName ?: sameConfirmed.description, accountId = newAccount))
+                PaymentDebugLog.log(context, "  già registrato #${sameConfirmed.id}: nome '${betterName ?: sameConfirmed.description}', conto=$newAccount")
+                if (newAccount != sameConfirmed.accountId) TransferLinker.relinkWithRules(db, setOf(sameConfirmed.id))
             } else {
                 PaymentDebugLog.log(context, "  saltato: già registrato oggi")
             }
@@ -108,7 +119,7 @@ object PaymentInbox {
         }
 
         val category = categorize(db, detected.merchant, detected.amount)
-        val history = db.transactionDao().getFrom(accountId,today.minusDays(365))
+        val history = db.transactionDao().getFrom(accountId, today.minusDays(365))
         val unusual = SpendingHabits.unusualReason(detected.merchant, category, detected.amount, history, today)
         val autoEnabled = SettingsRepository(context).settings.first().autoRegisterHabitual
 

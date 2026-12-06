@@ -34,6 +34,7 @@ class PaymentNotificationParserTest {
         val p = PaymentNotificationParser.parse(intesa, "Pagamento effettuato", "Pagamento di 35,50 € presso TORREFAZIONE CAFFE GRAS con carta *0582")!!
         assertEquals(-35.5, p.amount, 0.001)
         assertEquals("TORREFAZIONE CAFFE GRAS", p.merchant)
+        assertEquals("0582", p.cardDigits)
     }
 
     @Test

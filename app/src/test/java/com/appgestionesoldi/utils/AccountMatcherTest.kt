@@ -29,6 +29,22 @@ class AccountMatcherTest {
         assertEquals(1, AccountMatcher.accountForNotification("4,00 € con Visa •••• 9999", listOf(main, acc)))
         assertEquals(1, AccountMatcher.accountForNotification("€4,00", listOf(main, acc)))
     }
+    @Test fun `conto della carta riconosciuta`() {
+        val both = listOf(main, acc)
+        assertEquals(2, AccountMatcher.cardAccountFor("4,00 € con Visa •••• 4321", both))
+        assertNull(AccountMatcher.cardAccountFor("4,00 € con Visa •••• 9999", both))
+        assertNull(AccountMatcher.cardAccountFor("€4,00", both))
+    }
+    @Test fun `doppioni cercati nei conti giusti`() {
+        val third = Account(3, "", "Altro", Account.TYPE_SAVINGS, cards = "5555")
+        val all = listOf(main, acc, third)
+        // senza carta: ogni conto (un pagamento in attesa nel conto della carta si unisce)
+        assertEquals(setOf(1, 2, 3), AccountMatcher.duplicateSearchAccounts(null, all))
+        // con carta: il suo conto e il principale (gemello senza carta); l'unione cambia il conto in quello della carta
+        assertEquals(setOf(2, 1), AccountMatcher.duplicateSearchAccounts(2, all))
+        // carta A contro un pagamento nel conto B (carta diversa): nessuna unione
+        assertFalse(3 in AccountMatcher.duplicateSearchAccounts(2, all))
+    }
     @Test fun `cella conto o carta`() {
         assertEquals(1, AccountMatcher.accountForCell("Conto 1000/00001234", listOf(main, acc), fallback = 2))
         assertEquals(2, AccountMatcher.accountForCell("Carta **** 4321", listOf(main, acc), fallback = 1))

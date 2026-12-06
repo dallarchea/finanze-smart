@@ -64,7 +64,7 @@ object TransferLinker {
             val partner = AccountMatcher.transferCounterpartTransaction(t, own, others) ?: continue
             if (partner.id in newIds || partner.category !in RECLASSIFIABLE) continue
             val partnerOwn = byId[partner.accountId] ?: continue
-            if (partner.category != autoCategory(partner)) continue
+            if (partner.category != Categories.TRANSFERS && partner.category != autoCategory(partner)) continue
             val partnerDate = partner.parsedDate ?: continue
             if (!afterStart(partnerDate, savings)) continue
             val partnerOthers = window.filter { it.accountId != partner.accountId }

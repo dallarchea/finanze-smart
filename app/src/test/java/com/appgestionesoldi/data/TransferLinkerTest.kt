@@ -67,4 +67,16 @@ class TransferLinkerTest {
         val all = listOf(tx(1, 2, 3.2, today.minusDays(1), Categories.INCOME, "Accredito interessi"))
         assertEquals(mapOf(1 to Categories.INTEREST), plan(listOf(main, savings(null)), all, 1))
     }
+
+    @Test
+    fun `versamento gia segnato come giroconto diventa risparmio`() {
+        val all = listOf(
+            tx(1, 1, -100.0, today.minusDays(2), Categories.TRANSFERS),
+            tx(2, 2, 100.0, today.minusDays(2), Categories.INCOME),
+        )
+        assertEquals(
+            mapOf(1 to Categories.SAVINGS, 2 to Categories.TRANSFERS),
+            plan(listOf(main, savings(null)), all, 2)
+        )
+    }
 }

@@ -214,14 +214,19 @@ private fun AccountTitle(accountName: String, screen: String, onClick: () -> Uni
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 accountName,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
-        Text(screen, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            screen,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }
 

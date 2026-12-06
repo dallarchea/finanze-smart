@@ -99,17 +99,29 @@ fun TransactionRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                "${categoryLabel ?: transaction.category} · ${transaction.date}" +
-                    (if (transaction.source == Transaction.SOURCE_PROVISIONAL) " · provvisorio" else "") + when {
-                    transaction.sharedAmount <= 0 -> ""
-                    transaction.isOpenCredit -> " · ${transaction.sharedWith ?: "altri"} ti deve ${com.appgestionesoldi.ui.formatEuro(transaction.sharedAmount)}"
-                    else -> " · diviso"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
+            // la categoria (o "Versato da …") si accorcia, la data resta sempre visibile
+            Row {
+                Text(
+                    categoryLabel ?: transaction.category,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text(
+                    " · ${transaction.date}" +
+                        (if (transaction.source == Transaction.SOURCE_PROVISIONAL) " · provvisorio" else "") + when {
+                        transaction.sharedAmount <= 0 -> ""
+                        transaction.isOpenCredit -> " · ${transaction.sharedWith ?: "altri"} ti deve ${com.appgestionesoldi.ui.formatEuro(transaction.sharedAmount)}"
+                        else -> " · diviso"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Text(
             formatSignedEuro(transaction.amount),

@@ -89,12 +89,25 @@
       solito per quell'esercente o categoria viene segnalata subito.
     </td>
   </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <h3>🏦 Più conti</h3>
+      All'apertura scegli il conto: il principale, con il ciclo dello stipendio, e quanti
+      <b>conti di risparmio</b> vuoi, ognuno con numero, nome modificabile e carte collegate.
+      Il conto di risparmio ha la sua Home con <b>saldo, interessi dell'anno</b> e previsione a
+      12 mesi in base al tasso. I versamenti dal principale contano in “Messi da parte”, i
+      pagamenti con la carta di quel conto finiscono lì da soli e l'estratto conto si importa
+      nel conto giusto.
+    </td>
+  </tr>
 </table>
 
 <table align="center">
   <tr>
     <td valign="middle" align="center"><img src="docs/screenshots/widget.png" width="360" alt="Widget"><br><sub>Widget per la schermata Home</sub></td>
     <td valign="middle" align="center"><img src="docs/screenshots/home-light.png" width="200" alt="Tema chiaro"><br><sub>Tema chiaro</sub></td>
+    <td valign="middle" align="center"><img src="docs/screenshots/conti.png" width="200" alt="Scelta del conto"><br><sub>Scelta del conto</sub></td>
+    <td valign="middle" align="center"><img src="docs/screenshots/risparmio.png" width="200" alt="Conto di risparmio"><br><sub>Conto di risparmio</sub></td>
   </tr>
 </table>
 
@@ -139,5 +152,4 @@ Serve **JDK 17** e l'Android SDK (minSdk 26, targetSdk 35).
 
 - [ ] Saldo reale del conto e previsione a fine ciclo
 - [ ] Backup automatico settimanale
-- [ ] Più conti
 - [ ] Report mensile in PDF

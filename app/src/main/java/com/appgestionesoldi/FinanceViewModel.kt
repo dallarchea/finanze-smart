@@ -91,11 +91,21 @@ class FinanceViewModel(
     /** Conto scelto in questa sessione: vale subito, senza aspettare il salvataggio. */
     private val chosenAccountId = MutableStateFlow<Int?>(null)
 
-    /** Il conto aperto nell'app; se l'ultimo aperto non esiste più, il principale. */
-    val openAccount: StateFlow<Account> = combine(accounts, settingsStore.openAccountId, chosenAccountId) { list, saved, chosen ->
+    /**
+     * Il conto aperto, null finché conti e ultimo conto salvato non sono letti:
+     * l'interfaccia aspetta questo per non mostrare per un attimo il conto sbagliato.
+     */
+    val resolvedOpenAccount: StateFlow<Account?> = combine(
+        db.accountDao().observeAll(), settingsStore.openAccountId, chosenAccountId
+    ) { list, saved, chosen ->
+        if (list.isEmpty()) return@combine null
         val id = OpenAccount.resolve(chosen ?: saved, list)
-        list.firstOrNull { it.id == id } ?: MAIN_PLACEHOLDER
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, MAIN_PLACEHOLDER)
+        list.firstOrNull { it.id == id }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Il conto aperto nell'app; se l'ultimo aperto non esiste più, il principale. */
+    val openAccount: StateFlow<Account> = resolvedOpenAccount.map { it ?: MAIN_PLACEHOLDER }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, MAIN_PLACEHOLDER)
 
     /** Id del conto aperto: movimenti, statistiche, ricerca ed esportazione guardano solo questo. */
     val openAccountId: StateFlow<Int> = openAccount.map { it.id }.distinctUntilChanged()
@@ -176,6 +186,14 @@ class FinanceViewModel(
         all.filter { it.accountId == acc.id && it.category == Categories.TRANSFERS }
             .mapNotNull { t -> AccountMatcher.transferCounterpartAccount(t, acc, list, others)?.let { t.id to it.displayName } }
             .toMap()
+    }.flowOn(Dispatchers.Default)
+
+    /** Conti che si possono eliminare: non il principale, senza movimenti né pagamenti da confermare. */
+    val deletableAccountIds: Flow<Set<Int>> = combine(
+        accounts, db.transactionDao().observeAll(), db.pendingPaymentDao().observeAll()
+    ) { list, all, pending ->
+        val used = all.mapTo(HashSet()) { it.accountId } + pending.map { it.accountId }
+        list.filter { it.id != Account.MAIN_ID && it.type != Account.TYPE_MAIN && it.id !in used }.mapTo(HashSet()) { it.id }
     }.flowOn(Dispatchers.Default)
 
     /** Saldo di ogni conto di risparmio, per le schede della scelta del conto. */
@@ -493,8 +511,14 @@ class FinanceViewModel(
         names.filter { it.isNotBlank() }.forEach { db.categoryDao().insert(Category(name = it)) }
     }
 
-    /** [amount] è la tua quota (con segno); [sharedAmount] la parte che ti devono gli altri. */
-    fun addManualTransaction(description: String, amount: Double, category: String, date: LocalDate, sharedAmount: Double = 0.0, sharedWith: String? = null) {
+    /**
+     * [amount] è la tua quota (con segno); [sharedAmount] la parte che ti devono gli altri.
+     * Va nel conto [accountId], di solito quello aperto.
+     */
+    fun addManualTransaction(
+        description: String, amount: Double, category: String, date: LocalDate,
+        sharedAmount: Double = 0.0, sharedWith: String? = null, accountId: Int = openAccountId.value,
+    ) {
         viewModelScope.launch {
             db.transactionDao().insertAll(
                 listOf(
@@ -507,7 +531,7 @@ class FinanceViewModel(
                         source = Transaction.SOURCE_MANUAL,
                         sharedAmount = sharedAmount,
                         sharedWith = sharedWith?.trim()?.takeIf { sharedAmount > 0 && it.isNotBlank() },
-                        accountId = openAccountId.value,
+                        accountId = accountId,
                     )
                 )
             )

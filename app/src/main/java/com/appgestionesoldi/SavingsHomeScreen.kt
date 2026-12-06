@@ -35,6 +35,7 @@ import com.appgestionesoldi.ui.components.EmptyState
 import com.appgestionesoldi.ui.components.FlatCard
 import com.appgestionesoldi.ui.components.SectionHeader
 import com.appgestionesoldi.ui.formatEuro
+import com.appgestionesoldi.ui.formatEuroRounded
 import com.appgestionesoldi.ui.theme.AppTheme
 import com.appgestionesoldi.utils.Categories
 import com.appgestionesoldi.utils.SavingsSummary
@@ -133,7 +134,7 @@ private fun SavingsHero(s: SavingsSummary, account: Account) {
             if (account.annualRatePercent > 0.0) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Tra 12 mesi, senza altri versamenti: ~${formatEuro(s.forecast12).substringBefore(",")} €",
+                    "Tra 12 mesi, senza altri versamenti: ~${formatEuroRounded(s.forecast12)}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = ink

@@ -231,31 +231,42 @@ private fun AccountTitle(accountName: String, screen: String, onClick: () -> Uni
  */
 @Composable
 fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddFormOpened: () -> Unit = {}) {
-    // null finché i conti non sono letti dal database
+    // null finché i conti e l'ultimo conto aperto non sono letti: niente conto sbagliato per un attimo
+    val resolved by viewModel.resolvedOpenAccount.collectAsState()
     var showPicker by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var pickerFromAccount by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (showPicker == null) {
-            val list = viewModel.accounts.first { it.isNotEmpty() }
-            showPicker = list.size > 1 && !openAddForm
+    // "nuovo movimento" dal widget: il widget è del conto principale, il modulo si apre lì
+    var addFormRequested by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openAddForm) {
+        if (openAddForm) {
+            viewModel.openAccount(Account.MAIN_ID)
+            addFormRequested = true
+            showPicker = false
+            onAddFormOpened()
         }
     }
-    // dal widget "nuovo movimento": si va dritti nel conto aperto
-    LaunchedEffect(openAddForm) { if (openAddForm && showPicker == true) showPicker = false }
+    LaunchedEffect(Unit) {
+        val list = viewModel.accounts.first { it.isNotEmpty() }
+        if (showPicker == null) showPicker = list.size > 1
+    }
 
-    when (showPicker) {
-        null -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-        true -> AccountPickerScreen(
+    val account = resolved
+    when {
+        showPicker == null || account == null -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        showPicker == true -> AccountPickerScreen(
             viewModel = viewModel,
             onOpen = { viewModel.openAccount(it.id); showPicker = false },
             onBack = if (pickerFromAccount) ({ showPicker = false }) else null,
         )
-        false -> {
-            val openAccountId by viewModel.openAccountId.collectAsState()
+        else -> {
             // conto nuovo, navigazione nuova: si riparte dalla sua Home
-            key(openAccountId) {
+            key(account.id) {
                 AccountShell(
-                    viewModel, openAddForm, onAddFormOpened,
+                    viewModel = viewModel,
+                    openAccount = account,
+                    // solo quando il principale è davvero aperto, così il modulo non sparisce cambiando conto
+                    openAddForm = addFormRequested && account.id == Account.MAIN_ID,
+                    onAddFormOpened = { addFormRequested = false },
                     onShowAccounts = { pickerFromAccount = true; showPicker = true },
                 )
             }
@@ -267,6 +278,7 @@ fun FinanceApp(viewModel: FinanceViewModel, openAddForm: Boolean = false, onAddF
 @Composable
 private fun AccountShell(
     viewModel: FinanceViewModel,
+    openAccount: Account,
     openAddForm: Boolean,
     onAddFormOpened: () -> Unit,
     onShowAccounts: () -> Unit,
@@ -281,8 +293,6 @@ private fun AccountShell(
     val cycle by viewModel.cycle.collectAsState()
     val periodOffset by viewModel.periodOffset.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
-    val openAccountId by viewModel.openAccountId.collectAsState()
-    val openAccount by viewModel.openAccount.collectAsState()
     // conto di risparmio: solo Home e Movimenti
     val tabs = if (openAccount.isSavings) listOf(Tab.HOME, Tab.MOVEMENTS) else Tab.entries
     val currentPeriodTransactions by viewModel.currentPeriodTransactions.collectAsState(initial = emptyList())
@@ -315,7 +325,7 @@ private fun AccountShell(
                 val savedRows = saved?.let { withContext(Dispatchers.Default) { table.toImportedRows(it.mapping) } }
                 if (saved != null && !savedRows.isNullOrEmpty()) {
                     val known = viewModel.accounts.value.any { it.id == saved.accountId }
-                    viewModel.importRows(savedRows, if (known) saved.accountId else viewModel.openAccountId.value)
+                    viewModel.importRows(savedRows, if (known) saved.accountId else openAccount.id)
                 } else {
                     pendingGuess = withContext(Dispatchers.Default) { ColumnDetector.detect(table.headers, table.rows).mapping }
                     pendingTable = table
@@ -494,7 +504,7 @@ private fun AccountShell(
             AddTransactionForm(
                 categories = allCategories,
                 onSave = { desc, amount, cat, date, shared, sharedWith ->
-                    viewModel.addManualTransaction(desc, amount, cat, date, shared, sharedWith)
+                    viewModel.addManualTransaction(desc, amount, cat, date, shared, sharedWith, accountId = openAccount.id)
                     showAddForm = false
                     scope.launch { snackbar.showSnackbar("Movimento salvato") }
                 },
@@ -508,7 +518,7 @@ private fun AccountShell(
             table = table,
             initial = pendingGuess,
             accounts = accounts,
-            defaultAccountId = openAccountId,
+            defaultAccountId = openAccount.id,
             onDismiss = { pendingTable = null },
             onConfirm = { mapping, accountId ->
                 pendingTable = null

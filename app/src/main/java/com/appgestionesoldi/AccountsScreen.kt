@@ -76,6 +76,7 @@ fun AccountPickerScreen(
     val accounts by viewModel.accounts.collectAsState()
     val upcoming by viewModel.upcoming.collectAsState(initial = null)
     val balances by viewModel.savingsBalances.collectAsState(initial = emptyMap())
+    val deletable by viewModel.deletableAccountIds.collectAsState(initial = emptySet())
     val snackbar = remember { SnackbarHostState() }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Account?>(null) }
@@ -151,7 +152,8 @@ fun AccountPickerScreen(
                 onSave = { viewModel.updateAccount(it); editing = null },
                 onCancel = { editing = null },
                 onCorrectBalance = if (account.isSavings) ({ balance -> viewModel.correctBalance(account, balance); editing = null }) else null,
-                onDelete = if (account.isSavings) ({ viewModel.deleteAccount(account); editing = null }) else null,
+                // solo conti senza movimenti né pagamenti da confermare (il ViewModel ricontrolla)
+                onDelete = if (account.id in deletable) ({ viewModel.deleteAccount(account); editing = null }) else null,
             )
         }
     }
@@ -316,6 +318,13 @@ private fun AccountForm(
                 Spacer(Modifier.width(8.dp))
                 Text("Elimina conto", color = MaterialTheme.colorScheme.error)
             }
+        } else if (initial != null && initial.isSavings) {
+            Text(
+                "Si può eliminare solo un conto senza movimenti né pagamenti da confermare.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 
@@ -349,7 +358,7 @@ private fun AccountForm(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Eliminare ${initial.displayName}?") },
-            text = { Text("Si può eliminare solo un conto senza movimenti.") },
+            text = { Text("Il conto non ha movimenti. Non si può annullare.") },
             confirmButton = {
                 Button(
                     onClick = { confirmDelete = false; onDelete() },

@@ -32,6 +32,15 @@ private val euroFormat: NumberFormat = NumberFormat.getCurrencyInstance(Locale.I
 /** 1234.5 → "1.234,50 €" */
 fun formatEuro(amount: Double): String = euroFormat.format(abs(amount))
 
+private val euroRoundedFormat: NumberFormat = NumberFormat.getCurrencyInstance(Locale.ITALY).apply {
+    currency = Currency.getInstance("EUR")
+    maximumFractionDigits = 0
+    minimumFractionDigits = 0
+}
+
+/** Arrotondato all'euro: 1351.6 → "1.352 €" */
+fun formatEuroRounded(amount: Double): String = euroRoundedFormat.format(Math.round(abs(amount)).toDouble())
+
 /** Con segno: "+1.234,50 €" / "−12,00 €" */
 fun formatSignedEuro(amount: Double): String =
     (if (amount >= 0) "+" else "−") + formatEuro(amount)

@@ -33,12 +33,12 @@ object AccountMatcher {
         cardAccountFor(text, accounts) ?: Account.MAIN_ID
 
     /**
-     * Conti in cui cercare il doppione di una notifica. Con una carta riconosciuta: quel conto e il principale
-     * (dove sarebbe finito il gemello senza carta). Senza carta: tutti i conti.
+     * Un pagamento in attesa è il gemello di una nuova notifica? Senza carta riconosciuta: sì, in qualunque conto.
+     * Con carta riconosciuta: solo se è nello stesso conto, oppure non aveva carta riconosciuta (è finito nel
+     * principale per ripiego).
      */
-    fun duplicateSearchAccounts(cardAccount: Int?, accounts: List<Account>): Set<Int> =
-        if (cardAccount == null) accounts.map { it.id }.toSet() + Account.MAIN_ID
-        else setOf(cardAccount, Account.MAIN_ID)
+    fun canMergePending(newCardAccount: Int?, candidateAccountId: Int, candidateCardDigits: String?): Boolean =
+        newCardAccount == null || candidateAccountId == newCardAccount || candidateCardDigits == null
 
     fun accountForCell(cell: String?, accounts: List<Account>, fallback: Int): Int {
         if (cell.isNullOrBlank()) return fallback

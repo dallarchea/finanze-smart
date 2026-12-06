@@ -89,6 +89,7 @@ abstract class AppDatabase : RoomDatabase() {
                 insertMainAccount(db)
                 db.execSQL("ALTER TABLE `transactions` ADD COLUMN `accountId` INTEGER NOT NULL DEFAULT 1")
                 db.execSQL("ALTER TABLE `pending_payments` ADD COLUMN `accountId` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `pending_payments` ADD COLUMN `cardDigits` TEXT")
                 insertMissingDefaults(db)
             }
         }

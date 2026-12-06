@@ -72,21 +72,27 @@ object PaymentInbox {
         val cardAccount = AccountMatcher.cardAccountForDigits(detected.cardDigits, accounts)
         val accountId = cardAccount ?: Account.MAIN_ID
         // Banca e wallet possono nominare carte diverse (o nessuna): il doppione si cerca anche fra i conti
-        val searchIds = AccountMatcher.duplicateSearchAccounts(cardAccount, accounts)
+        val searchIds = if (cardAccount == null) accounts.map { it.id }.toSet() + Account.MAIN_ID
+        else setOf(cardAccount, Account.MAIN_ID)
 
-        val recentPending = searchIds.flatMap { pendingDao.createdSince(it, now - DUPLICATE_WINDOW_MS) }
-        val samePending = recentPending.firstOrNull { abs(it.amount - detected.amount) < 0.005 }
+        val recentPending = pendingDao.createdSince(now - DUPLICATE_WINDOW_MS)
+        val samePending = recentPending.firstOrNull {
+            abs(it.amount - detected.amount) < 0.005 && AccountMatcher.canMergePending(cardAccount, it.accountId, it.cardDigits)
+        }
         if (samePending != null) {
             // La banca tronca il nome, il wallet no: teniamo il più completo e lo ricordiamo
             val betterName = PaymentDedup.moreComplete(samePending.merchant, detected.merchant)
-            val newAccount = cardAccount?.takeIf { it != samePending.accountId } ?: samePending.accountId
-            if (betterName != null || newAccount != samePending.accountId) {
+            // il gemello senza carta riconosciuta prende conto e carta della notifica che la nomina
+            val adoptCard = cardAccount != null && samePending.cardDigits == null
+            val newAccount = if (adoptCard) cardAccount!! else samePending.accountId
+            if (betterName != null || adoptCard) {
                 val name = betterName ?: samePending.merchant
                 if (betterName != null) aliases.learn(samePending.merchant, betterName)
                 val updated = samePending.copy(
                     merchant = name,
                     suggestedCategory = if (betterName != null) categorize(db, name, detected.amount) else samePending.suggestedCategory,
-                    accountId = newAccount
+                    accountId = newAccount,
+                    cardDigits = if (adoptCard) detected.cardDigits else samePending.cardDigits
                 )
                 pendingDao.update(updated)
                 PaymentDebugLog.log(context, "  unito a #${updated.id}: nome '${updated.merchant}', categoria=${updated.suggestedCategory}, conto=${updated.accountId}")
@@ -139,7 +145,8 @@ object PaymentInbox {
             suggestedCategory = category,
             sourceApp = detected.sourceApp,
             createdAt = now,
-            accountId = accountId
+            accountId = accountId,
+            cardDigits = if (cardAccount != null) detected.cardDigits else null
         )
         val id = pendingDao.insert(pending).toInt()
         PaymentDebugLog.log(context, "  in attesa #$id categoria=$category, notifica permessa=${canPostNotifications(context)}" +

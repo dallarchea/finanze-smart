@@ -19,6 +19,7 @@ data class PendingPayment(
     val sourceApp: String,       // nome leggibile, es. "Google Wallet"
     val createdAt: Long,         // epoch millis
     val accountId: Int = Account.MAIN_ID,
+    val cardDigits: String? = null, // cifre di una carta registrata nominata nella notifica; null = conto per ripiego
 )
 
 @Dao
@@ -29,8 +30,8 @@ interface PendingPaymentDao {
     @Query("SELECT * FROM pending_payments WHERE id = :id")
     suspend fun get(id: Int): PendingPayment?
 
-    @Query("SELECT * FROM pending_payments WHERE accountId = :accountId AND createdAt >= :since")
-    suspend fun createdSince(accountId: Int, since: Long): List<PendingPayment>
+    @Query("SELECT * FROM pending_payments WHERE createdAt >= :since")
+    suspend fun createdSince(since: Long): List<PendingPayment>
 
     @Insert
     suspend fun insert(payment: PendingPayment): Long
